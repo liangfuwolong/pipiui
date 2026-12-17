@@ -115,7 +115,7 @@ export function ManagedAgents({ host, project, onEditingChange }: { host: PipiHo
     {!editing && !knowledgeOpen && !agentsLoading && !error && agents.length === 0 && <p>此目录还没有{source === 'local' ? '本地定义' : '中央 Agent'}。可以创建新的 Agent，或切换来源查看已有配置。</p>}
     {!editing && !knowledgeOpen && <ul className="managed-agent-list">{visibleAgents.filter(agent => (!ownerFilter || (ownerFilter==='unassigned'?!agent.ownerId:agent.ownerId===ownerFilter)) && `${agent.name} ${agent.description} ${agent.ownerName||''}`.toLowerCase().includes(query.toLowerCase())).map(agent => <li key={agent.id}>
       <strong>{agent.name}</strong><p>负责人：{members.find(m=>m.id===agent.ownerId)?.name || agent.ownerName || (agent.ownerId?agent.ownerId:"待指定")}</p><span>{agent.status === 'active' ? '已启用' : '已停用'} · v{agent.version}</span>
-      {source === 'local' && <p>{!agent.registration ? '本地草稿 · 尚未注册中央' : agent.registration.syncedVersion === agent.version ? '已注册中央 · 本地定义已同步' : '本地有修改 · 尚未同步中央'}{agent.registration && ` · 团队项目：${agent.registration.projectId}`}</p>}
+      {source === 'local' && <p>{!agent.registration ? '本地草稿 · 尚未注册中央' : agent.registration.syncedVersion === agent.version ? '已注册中央 · 本地定义已同步' : '本地有修改 · 尚未同步中央'}{agent.registration && ` · 团队项目：${agent.registration.projectId} · ${agent.registration.endpoint}`}</p>}
       {agent.executionNodeId && <p>执行设备：{agent.executionNodeName || agent.executionNodeId}</p>}
       {source === 'local' && agent.registration && <button disabled={busy} onClick={()=>setSyncTarget(agent)}>从中央更新本地</button>}
       <p>{agent.description || "尚未填写职责说明"}</p>{agent.executionStandard && <details><summary>中央执行规范：{agent.executionStandard.name} · 版本 {agent.executionStandard.version}</summary><pre>{agent.executionStandard.text}</pre></details>}<button disabled={busy} onClick={() => setEditing(agent)}>编辑</button>
@@ -124,7 +124,6 @@ export function ManagedAgents({ host, project, onEditingChange }: { host: PipiHo
     </li>)}</ul>}
     {editing && <form noValidate onSubmit={event => { event.preventDefault(); void save(editing) }}>
       <h4>{editing.id ? '编辑 Agent' : '创建 Agent'} · {target.path || target.name}</h4>
-      {error && <p role="alert" className="agent-form-error">{error}<button type="button" onClick={()=>setError(null)}>关闭提示</button></p>}
       <label>名称<input autoFocus required value={editing.name} onChange={event => setEditing({ ...editing, name: event.target.value })} /></label>
       <label>负责人<select value={editing.ownerId||''} onChange={event=>{const member=members.find(m=>m.id===event.target.value);setEditing({...editing,ownerId:member?.id,ownerName:member?.name})}}><option value="">请选择团队成员</option>{editing.ownerId && !members.some(m=>m.id===editing.ownerId&&m.active) && <option disabled value={editing.ownerId}>{editing.ownerName||editing.ownerId}（需核对成员状态）</option>}{members.filter(m=>m.active).map(member=><option key={member.id} value={member.id}>{member.name}（{member.username}）</option>)}</select></label>
       <p>一名成员可以负责多个 Agent，成员来自整个团队；本地草稿可以稍后指定，注册中央必须选择。</p>
@@ -163,7 +162,7 @@ export function ManagedAgents({ host, project, onEditingChange }: { host: PipiHo
       {saving && <p className="ui-notice ui-notice-info" role="status">正在保存，请稍候；注册需要中央服务器确认。</p>}
       {source === 'local' ? <>
         <button disabled={busy}>{saving ? '正在保存…' : '保存到本地'}</button>
-        <button disabled={busy} type="button" onClick={() => void save(editing, 'register')}>{saving ? '正在处理，请稍候…' : '保存并注册到服务器'}</button>
+        <button disabled={busy} type="button" onClick={() => void save(editing, 'register')}>{saving ? '正在处理，请稍候…' : editing.registration ? '保存并同步到中央' : '保存并注册到服务器'}</button>
       </> : <button disabled={busy}>保存 Agent</button>}
       <button disabled={busy} type="button" onClick={() => setEditing(null)}>取消编辑</button>
       </div>

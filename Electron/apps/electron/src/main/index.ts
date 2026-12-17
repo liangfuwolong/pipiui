@@ -264,6 +264,10 @@ if (app) {
         if (error.trim()) throw new Error(error)
       }
     })
+    // Restore saved project connections before the Agent management page is opened.
+    void piBackend.handle('listProjects', []).catch(error =>
+      console.warn('[task-service] startup connection restore failed:', error)
+    )
     const terminalBackend = terminalHost.wrapBackend(piBackend)
     const pickProjectDirectory = async (): Promise<string | null> => {
       const options: OpenDialogOptions = { title: '选择项目文件夹', buttonLabel: '选择', properties: ['openDirectory', 'createDirectory'] }

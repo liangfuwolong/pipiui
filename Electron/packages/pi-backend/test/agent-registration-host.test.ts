@@ -23,8 +23,9 @@ it('keeps local drafts isolated and publishes, updates and pulls the same regist
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const endpoint = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
-  const backend = createPiHostBackend({ agentDir: join(root, 'profile'), sessionsRoot: join(root, 'sessions'), runtimeRoot: join(root, 'runtime'), canonicalProjectPaths: async () => undefined,
-    authRuntime: { getProviders: async () => [], getAvailable: async () => [], login: async () => undefined, logout: async () => undefined } });
+  const options = { agentDir: join(root, 'profile'), sessionsRoot: join(root, 'sessions'), runtimeRoot: join(root, 'runtime'), canonicalProjectPaths: async () => undefined,
+    authRuntime: { getProviders: async () => [], getAvailable: async () => [], login: async () => undefined, logout: async () => undefined } };
+  let backend = createPiHostBackend(options);
   try {
     const project = await backend.handle('addProject', [directory]) as Project;
     await writeFile(join(directory,'README.md'),'采购审批规则：主管确认后提交。');
@@ -42,7 +43,7 @@ it('keeps local drafts isolated and publishes, updates and pulls the same regist
     const registered = await backend.handle('saveManagedAgent', [project.id, draft, 'register']) as AgentConfig;
     expect(registered.registration?.agentId).toBe(draft.id);
     expect(registered.registration?.syncedVersion).toBe(registered.version);
-    expect(records.get(draft.id)).toMatchObject({ projectScopes: ['purchase'], executionNodeId: registered.registration?.nodeId });
+    expect(records.get(draft.id)).toMatchObject({ projectScopes: [], teamWide: true, executionNodeId: registered.registration?.nodeId });
     expect(records.get(draft.id)?.registration).toBeUndefined();
     const edited = await backend.handle('saveManagedAgent', [project.id, { ...registered, description:'本地修改' }, 'local']) as AgentConfig;
     expect(records.get(draft.id)?.description).toBe('检查权限');
@@ -55,6 +56,13 @@ it('keeps local drafts isolated and publishes, updates and pulls the same regist
     expect(pulled.description).toBe('中央新规范'); expect(pulled.projectScopes).toEqual([project.id]);
     expect(pulled.registration?.syncedVersion).toBe(pulled.version);
     expect(await backend.handle('listManagedAgents', [project.id, 'local'])).toEqual([pulled]);
+    await backend.close();
+    backend = createPiHostBackend(options);
+    const reopenedProjects = await backend.handle('listProjects', []) as Project[];
+    expect(reopenedProjects.some(item => item.id === project.id)).toBe(true);
+    expect(await backend.handle('listManagedAgents', [project.id, 'local'])).toEqual([pulled]);
+    const status = await backend.handle('getTaskServiceStatus', [project.id]) as { endpoint?: string; remoteProjectId?: string };
+    expect(status).toMatchObject({ endpoint, remoteProjectId: 'purchase' });
   } finally {
     await backend.close(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive:true, force:true, maxRetries:10, retryDelay:100 });

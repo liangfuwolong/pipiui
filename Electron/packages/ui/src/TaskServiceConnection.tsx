@@ -21,6 +21,7 @@ export function TaskServiceConnection({ host, projectId }: { host: PipiHostAPI; 
   return <section aria-label="中央任务服务">
     <h3>中央任务服务</h3>
     <p>{status.connected ? '已连接' : '未连接'} {status.endpoint} {status.remoteProjectId}</p>
+    {status.endpoint && <p>连接配置已保存在此工作目录；每次打开客户端会自动重连。需要更换服务器或团队项目时，点“更改连接设置”。</p>}
     {status.error && status.error !== dismissedError && <p role="alert">{status.error}<button onClick={() => setDismissedError(status.error || '')}>关闭</button></p>}
     {status.runningTaskId && <p>正在执行任务 {status.runningTaskId}</p>}
     {error && <p role="alert">{error}<button onClick={() => setError(null)}>关闭</button></p>}

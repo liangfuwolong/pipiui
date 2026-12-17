@@ -6,7 +6,7 @@ import { ManagedAgents } from './ManagedAgents'
 
 afterEach(cleanup)
 it('imports a prompt file into the editable definition without publishing it',async()=>{
-  const host=setup();fireEvent.click(screen.getByText('创建 Agent'))
+  const host=setup();fireEvent.click(screen.getByText('+ 创建本地 Agent'))
   const file={name:'产品提示词.md',size:40,text:async()=>'按项目资料评估需求，引用依据。'}
   fireEvent.change(screen.getByLabelText('导入职责提示词（MD/TXT，最大 128 KB）'),{target:{files:[file]}})
   await waitFor(()=>expect(screen.getByLabelText('职责提示词')).toHaveProperty('value','按项目资料评估需求，引用依据。'))
@@ -21,10 +21,10 @@ it('allows choosing a directory without an existing project or chat', async () =
   }
   render(<ManagedAgents host={host as unknown as PipiHostAPI} project={{ id: '', name: '', path: '' }} />)
   expect(host.listManagedAgents).not.toHaveBeenCalled()
-  expect(screen.getByText('创建 Agent')).toHaveProperty('disabled', true)
+  expect(screen.getByText('+ 创建本地 Agent')).toHaveProperty('disabled', true)
   fireEvent.click(screen.getByText('选择工作目录'))
   await waitFor(() => expect(host.listManagedAgents).toHaveBeenCalledWith('example', 'local'))
-  expect(screen.getByText('创建 Agent')).toHaveProperty('disabled', false)
+  expect(screen.getByText('+ 创建本地 Agent')).toHaveProperty('disabled', false)
 })
 function setup() {
   const host = {
@@ -38,7 +38,7 @@ function setup() {
   return host
 }
 function fill() {
-  fireEvent.click(screen.getByText('创建 Agent'))
+  fireEvent.click(screen.getByText('+ 创建本地 Agent'))
   fireEvent.change(screen.getByLabelText('名称'), { target: { value: '采购审查' } })
   fireEvent.change(screen.getByLabelText('调用名称'), { target: { value: 'purchase-review' } })
   fireEvent.change(screen.getByLabelText('角色'), { target: { value: 'review' } })
@@ -64,7 +64,7 @@ it('explicitly registers and keeps the form recoverable after a server failure',
 })
 it('generates the technical identifier and applies role templates without overwriting custom instructions', async () => {
   const host = setup()
-  fireEvent.click(screen.getByText('创建 Agent'))
+  fireEvent.click(screen.getByText('+ 创建本地 Agent'))
   expect(screen.getByLabelText('调用名称')).toHaveProperty('value',expect.stringMatching(/^agent-/))
   fireEvent.change(screen.getByLabelText('名称'),{target:{value:'采购 CR'}})
   fireEvent.change(screen.getByLabelText('角色'),{target:{value:'review'}})
@@ -76,7 +76,7 @@ it('generates the technical identifier and applies role templates without overwr
   await waitFor(()=>expect(host.saveManagedAgent).toHaveBeenCalledWith('p',expect.objectContaining({name:'采购 CR',slug:expect.stringMatching(/^agent-/),systemPrompt:'专门检查采购权限'}),'local'))
 })
 it('shows validation beside registration without silently stopping on a hidden required field',async()=>{
- const host=setup();fireEvent.click(screen.getByText('创建 Agent'));
+ const host=setup();fireEvent.click(screen.getByText('+ 创建本地 Agent'));
  fireEvent.click(screen.getByText('保存并注册到服务器'));
  const alert=await screen.findByRole('alert');expect(alert.closest('.agent-editor-actions')).not.toBeNull();
  expect(alert.textContent).toContain('请填写 Agent 名称');expect(host.saveManagedAgent).not.toHaveBeenCalled();
