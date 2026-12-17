@@ -2,7 +2,6 @@ import { WorkflowArchive } from './WorkflowArchive'
 import { WorkflowEvidence } from './WorkflowEvidence'
 import { TaskExecution } from './TaskExecution'
 import { workflowPosition } from './workflow-position'
-import { OriginalRequirement } from './OriginalRequirement'
 import { useEffect, useState } from 'react'
 export const pipelineSteps = [
   ['product', '需求分析', '知识库 Agent'], ['product_review', '确认需求', '人工'],
@@ -14,7 +13,7 @@ export const pipelineSteps = [
 const statusNames: Record<string, string> = {queued:'等待接单',assigned:'已接单',running:'分析中',waiting_approval:'等待工具审批',paused:'已暂停',cancelled:'已停止',completed:'分析完成',failed:'执行失败'}
 const kindNames: Record<string,string> = {invalidation:'旧结论需重新验证',assignment:'调整负责人',transfer:'转交 Agent',dispatch:'派发任务',result:'分析结果',review:'人工提交',rollback_required:'发布失败与回滚待核验',human_takeover:'人工提前提交，停止分析',policy_change:'流程规则更新'}
 const display = (value: any) => typeof value === 'string' ? value : JSON.stringify(value, null, 2)
-export function WorkflowPipeline({workflow, originalDescription, request, submit, openTask, onAssign, members=[],agents=[]}: {members?:Array<{id:string;name:string}>;agents?:Array<{id:string;name:string}>;workflow:any; originalDescription?:string; request:(path:string)=>Promise<any>; submit:(decision?:string)=>void; openTask?:(id:string)=>void;onAssign?:(role:string)=>void}) {
+export function WorkflowPipeline({workflow, request, submit, openTask, onAssign, members=[],agents=[]}: {members?:Array<{id:string;name:string}>;agents?:Array<{id:string;name:string}>;workflow:any; request:(path:string)=>Promise<any>; submit:(decision?:string)=>void; openTask?:(id:string)=>void;onAssign?:(role:string)=>void}) {
   const [selected, setSelected] = useState(workflow.stage === 'completed' ? 'release_review' : workflow.stage)
   const [roundId, setRoundId] = useState('')
   const [task, setTask] = useState<any>(null)
@@ -66,7 +65,6 @@ export function WorkflowPipeline({workflow, originalDescription, request, submit
     </div>
     <div className="pipeline-detail" aria-label="节点详情">
       <header><h4>{pipelineSteps[selectedIndex]?.[1]} · 节点详情</h4><button onClick={()=>{setSelected(workflow.stage==='completed'?'release_review':workflow.stage);setRoundId('')}}>定位当前节点</button></header>
-      <OriginalRequirement title={workflow.title} description={originalDescription || workflow.description} />
       {error && <p role="alert">{error}<button onClick={()=>setError('')}>关闭</button></p>}
       {rounds.length > 0 && <label>执行轮次<select value={dispatch?.taskId || ''} onChange={e=>setRoundId(e.target.value)}>{rounds.map((entry:any,index:number)=><option key={entry.taskId} value={entry.taskId}>第 {index+1} 轮 · {new Date(entry.at).toLocaleString()}{index===rounds.length-1?'（最新）':''}</option>)}</select></label>}
       {dispatch?.taskId && openTask && <button onClick={()=>openTask(dispatch.taskId)}>打开本轮任务详情 →</button>}

@@ -13,6 +13,7 @@ export async function portfolioBoard(control,actor,options={}){
   const allowed=actor.role==='admin'?null:[...new Set(actor.projectIds||[])]
   if(options.projectId&&allowed&&!allowed.includes(options.projectId))throw Error('你不是此项目的成员')
   const scopeParams=[],scopeWhere=[]
+  scopeWhere.push('project_id NOT IN (SELECT id FROM team_project_deletions)')
   if(allowed){scopeParams.push(allowed);scopeWhere.push(`project_id=ANY($${scopeParams.length}::text[])`)}
   if(options.includeTest!=='true')scopeWhere.push("project_id !~ '^(agent-smoke-|early-submit-|progress-smoke-|smoke-|verification-|worker-smoke-)'")
   const baseWhere=scopeWhere.length?` WHERE ${scopeWhere.join(' AND ')}`:''

@@ -14,7 +14,7 @@ type TeamRequest = (path:string,input?:unknown)=>Promise<any>
 export function TeamMembers({projectId,request}:{projectId:string;request:TeamRequest}){
  const [members,setMembers]=useState<any[]>([]),[error,setError]=useState('')
  useEffect(()=>{let alive=true;void request(`team/members?projectId=${encodeURIComponent(projectId)}`).then(d=>{if(alive)setMembers(d)}).catch(e=>{if(alive)setError(String(e))});return()=>{alive=false}},[projectId,request])
- return <section><h2>项目成员</h2><p>管理员可从右上角「团队与 Agent」邀请新成员。</p><table className="task-table"><thead><tr><th>姓名</th><th>账号</th><th>角色</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.name}</td><td>{m.username}</td><td>{m.role==='admin'?'管理员':'成员'}</td></tr>)}</tbody></table>{!members.length&&<p>当前项目尚无成员。</p>}{error&&<p role="alert">{error}<button onClick={()=>setError('')}>关闭</button></p>}</section>
+ return <section><h2>项目成员</h2><p>管理员可从右上角「团队与 Agent」邀请新成员。</p><table className="task-table"><thead><tr><th>姓名</th><th>账号</th><th>角色</th></tr></thead><tbody>{members.map(m=><tr key={m.id}><td>{m.name}</td><td>{m.username}</td><td>{m.isSuperAdmin?'超级管理员':m.role==='admin'?'管理员':'成员'}</td></tr>)}</tbody></table>{!members.length&&<p>当前项目尚无成员。</p>}{error&&<p role="alert">{error}<button onClick={()=>setError('')}>关闭</button></p>}</section>
 }
 export function TeamInviteDialog({projectId,request,onClose}:{projectId:string;request:TeamRequest;onClose:()=>void}){
  const [name,setName]=useState(''),[role,setRole]=useState('member'),[inviteProjectId,setInviteProjectId]=useState(projectId),[projects,setProjects]=useState<string[]>([projectId]),[link,setLink]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[copyState,setCopyState]=useState('')

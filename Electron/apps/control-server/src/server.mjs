@@ -18,7 +18,7 @@ import { ControlStore } from './store.mjs'
 import { TeamStore } from './team-store.mjs'
 import { projectBoard, saveWorkPlan } from './project-board.mjs'
 import { portfolioBoard } from './portfolio-board.mjs'
-import { listProjects, listProjectDetails, createProject } from './project-directory.mjs'
+import { listProjects, listProjectDetails, createProject, deleteProject, isProjectDeleted, withoutDeletedProjects } from './project-directory.mjs'
 import { workbench } from './workbench.mjs'
 import { YunxiaoWebhookStore } from './yunxiao-webhook.mjs'
 import { handleProjectKnowledgeMcp } from './project-knowledge-mcp.mjs'
@@ -125,7 +125,15 @@ const server = createServer(async (request, response) => {
     const input=request.method==='POST'?await body(request):{}
     // Identity is assigned by the server, never trusted from the request body.
     input.actor=actor.id
-    if(url.pathname==='/api/projects' && request.method==='POST'){send(200,await createProject(pool,actor,input.id,input.name));return}
+    if(url.pathname==='/api/projects' && request.method==='POST'){
+      if(!actor.isSuperAdmin){send(403,{error:'仅超级管理员可创建项目'});return}
+      send(200,await createProject(pool,actor,input.id,input.name));return
+    }
+    const projectDeleteRoute=url.pathname.match(/^\/api\/projects\/([^/]+)\/delete$/)
+    if(projectDeleteRoute && request.method==='POST'){
+      if(!actor.isSuperAdmin){send(403,{error:'仅超级管理员可删除项目'});return}
+      send(200,await deleteProject(store,actor,decodeURIComponent(projectDeleteRoute[1])));return
+    }
     if(request.method==='POST')input.creator=actor.id
     if(url.pathname==='/api/team/invites' && request.method==='POST'){send(200,await team.invite(input,actor));return}
     let projectId=url.searchParams.get('projectId') || input.projectId
@@ -135,6 +143,7 @@ const server = createServer(async (request, response) => {
     if(taskRoute && taskRoute[1]!=='claim')projectId=(await store.getTask(decodeURIComponent(taskRoute[1])))?.projectId
     if(flowRoute)projectId=(await store.workflows.get(decodeURIComponent(flowRoute[1])))?.projectId
     if(requirementRoute)projectId=(await store.workflows.requirement(decodeURIComponent(requirementRoute[1])))?.projectId
+    if(projectId&&await isProjectDeleted(pool,projectId)){send(410,{error:'项目已删除，历史档案保留'});return}
     if(actor.role!=='admin'){
       if(request.method==='POST' && (/^\/api\/(agents|workflow-bindings|clients)(\/|$)/.test(url.pathname)||/\/(report|archive-chunks|memory|delegate|approval|claim)$/.test(url.pathname)||url.pathname.startsWith('/api/approvals/')))throw Error('当前操作需要管理员或执行客户端权限')
       if(!['/api/agents','/api/clients','/api/portfolio-board'].includes(url.pathname) && (!projectId || !actor.projectIds.includes(projectId)))throw Error('你不是此项目的成员')
@@ -218,9 +227,17 @@ const server = createServer(async (request, response) => {
     else if (request.method === 'POST' && /^\/api\/workflows\/[^/]+\/transfer$/.test(url.pathname)) result = await store.workflows.transfer(decodeURIComponent(url.pathname.split('/')[3]), await body(request))
     else if (request.method === 'POST' && /^\/api\/workflows\/[^/]+\/assign$/.test(url.pathname)) result = await store.workflows.assign(decodeURIComponent(url.pathname.split('/')[3]),input)
     else if (['GET','POST'].includes(request.method) && /^\/api\/workflows\/[^/]+\/collaboration$/.test(url.pathname)) result = await store.workflows.collaboration(decodeURIComponent(url.pathname.split('/')[3]), request.method === 'POST' ? input : undefined)
-    else if (route === 'POST /api/agents') result = await store.saveAgent(await validateAgentOwner(input, id => team.list(id)))
+    else if (route === 'POST /api/agents') {
+      const agent=await validateAgentOwner(input, id => team.list(id))
+      const active=await withoutDeletedProjects(pool,agent.projectScopes)
+      if(active.length!==agent.projectScopes.length)throw Error('Agent 范围包含已删除项目，请重新选择项目')
+      result=await store.saveAgent(agent)
+    }
     else if (route === 'GET /api/clients') result = (await store.listNodes()).filter(n=>actor.role==='admin'||n.document.projectIds.some(id=>actor.projectIds.includes(id)))
-    else if (route === 'POST /api/clients/register') result = await store.registerNode(await body(request))
+    else if (route === 'POST /api/clients/register') {
+      const node=await body(request)
+      result=await store.registerNode({...node,projectIds:await withoutDeletedProjects(pool,node.projectIds)})
+    }
     else if (route === 'GET /api/task-page') result = await store.taskPage(url.searchParams.get('projectId'),Object.fromEntries(url.searchParams))
     else if (route === 'GET /api/tasks') result = url.searchParams.get('nodeId') ? await store.listNodeTasks(url.searchParams.get('nodeId')) : await store.listTasks(url.searchParams.get('projectId'))
     else if (route === 'POST /api/tasks') result = await store.createTask(await body(request))

@@ -85,13 +85,20 @@ CREATE INDEX IF NOT EXISTS workflow_memory_binding_idx ON workflow_memory (bindi
 CREATE TABLE IF NOT EXISTS team_members (
  id text PRIMARY KEY, username text NOT NULL UNIQUE, name text NOT NULL,
  password_hash text NOT NULL, role text NOT NULL, project_ids text[] NOT NULL,
+ is_superadmin boolean NOT NULL DEFAULT false,
  active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE team_members ADD COLUMN IF NOT EXISTS is_superadmin boolean NOT NULL DEFAULT false;
+UPDATE team_members SET is_superadmin=true WHERE username='pipi_admin' AND role='admin';
 CREATE TABLE IF NOT EXISTS team_projects (
  id text PRIMARY KEY, name text, created_by text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE team_projects ADD COLUMN IF NOT EXISTS name text;
+CREATE TABLE IF NOT EXISTS team_project_deletions (
+ id text PRIMARY KEY, deleted_by text NOT NULL,
+ deleted_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS team_invites (
  token_hash text PRIMARY KEY, name text NOT NULL, role text NOT NULL, project_ids text[] NOT NULL,
  created_by text NOT NULL, expires_at timestamptz NOT NULL, used_at timestamptz
