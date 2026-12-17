@@ -18,6 +18,27 @@ const indexablePath=value=>{
   const dot=name.lastIndexOf('.');return dot>=0&&indexExtensions.has(name.slice(dot))
 }
 const contentHash=value=>createHash('sha256').update(value).digest('hex')
+export function chunkIndexText(text,source,limit=INDEX_CHUNK_LIMIT){
+  const entries=[];let buffer='',start=1
+  const flush=()=>{if(buffer){entries.push({source,line:start,text:buffer,sha256:contentHash(buffer)});buffer=''}}
+  for(const [index,row] of text.split(/\r?\n/).entries()){
+    const line=index+1
+    if(row.length>3500){
+      flush()
+      for(let offset=0;offset<row.length&&entries.length<limit;offset+=3500){
+        const part=row.slice(offset,offset+3500)
+        entries.push({source,line,text:part,sha256:contentHash(part)})
+      }
+    }else{
+      const next=buffer?`${buffer}\n${row}`:row
+      if(next.length>3500&&buffer){flush();buffer=row;start=line}
+      else{if(!buffer)start=line;buffer=next}
+    }
+    if(entries.length>=limit)break
+  }
+  if(buffer&&entries.length<limit)flush()
+  return entries
+}
 const sameRepository = (source, event) => {
   const candidates = [event.repositoryUrl, event.repository].filter(Boolean).map(value => String(value).toLowerCase())
   const configured = String(source.repositoryUrl || '').toLowerCase()
@@ -199,7 +220,7 @@ export class GitSourceStore {
     const sources=[],entries=[]
     for(let offset=0;offset<candidates.length;offset+=8){
       const group=await Promise.all(candidates.slice(offset,offset+8).map(async file=>{try{return {...file,text:(await run('git',['-C',mirror,'show',`${commit}:${file.path}`],{timeout:30000,maxBuffer:file.size+65536})).stdout}}catch(error){skipped.push({path:file.path,reason:`读取失败：${String(error?.message||error).slice(0,120)}`});return null}}))
-      for(const file of group.filter(Boolean)){const text=file.text.replace(/\0/g,'');if(!text.trim()){skipped.push({path:file.path,reason:'没有可索引文本'});continue}let fileChunks=0,line=1,buffer='',start=1;for(const row of text.split(/\r?\n/)){const next=buffer?`${buffer}\n${row}`:row;if(next.length>3500&&buffer){entries.push({source:file.path,line:start,text:buffer,sha256:contentHash(buffer)});fileChunks++;buffer=row;start=line}else buffer=next;line++;if(entries.length>=INDEX_CHUNK_LIMIT)break}if(buffer&&entries.length<INDEX_CHUNK_LIMIT){entries.push({source:file.path,line:start,text:buffer,sha256:contentHash(buffer)});fileChunks++}sources.push({path:file.path,sha256:contentHash(text),chunks:fileChunks});if(entries.length>=INDEX_CHUNK_LIMIT)break}
+      for(const file of group.filter(Boolean)){const text=file.text.replace(/\0/g,'');if(!text.trim()){skipped.push({path:file.path,reason:'没有可索引文本'});continue}const chunks=chunkIndexText(text,file.path,INDEX_CHUNK_LIMIT-entries.length);entries.push(...chunks);sources.push({path:file.path,sha256:contentHash(text),chunks:chunks.length});if(entries.length>=INDEX_CHUNK_LIMIT)break}
       if(entries.length>=INDEX_CHUNK_LIMIT)break
     }
     if(!entries.length)throw Error('仓库中没有可发布的文本代码或文档')
