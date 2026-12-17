@@ -32,6 +32,14 @@ describe('task service identity', () => {
     await expect(prepareTaskServiceConfig(dir, 'http://localhost/#token=x', 'two')).rejects.toThrow('待处理');
     await expect(prepareTaskServiceConfig(dir, 'http://other/#token=x', 'one')).rejects.toThrow('待处理');
   });
+  it('keeps the device identity when changing projects on the same server without pending work', async () => {
+    const dir = await directory();
+    const first = await prepareTaskServiceConfig(dir, 'http://localhost/#token=x', 'one');
+    await saveTaskServiceConfig(dir, first);
+    const remapped = await prepareTaskServiceConfig(dir, 'http://localhost/#token=x', 'two');
+    expect(remapped.nodeId).toBe(first.nodeId);
+    expect(remapped.remoteProjectId).toBe('two');
+  });
   it('does not discard corrupt configuration or accept incomplete links', async () => {
     const dir = await directory();
     expect(await readTaskServiceConfig(dir)).toBeUndefined();

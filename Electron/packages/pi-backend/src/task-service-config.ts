@@ -29,7 +29,9 @@ export async function prepareTaskServiceConfig(directory: string, link: string, 
       throw new Error('当前项目还有待处理的中央任务，请先恢复原连接并完成或取消任务，再切换服务或项目');
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
   }
-  return { endpoint: url.origin, token, remoteProjectId: remoteProjectId.trim(), nodeId: same ? previous!.nodeId : randomUUID() };
+  // A project remap on the same server still belongs to the same installed client.
+  // Keeping its node ID lets already registered local Agents be synced to the new project.
+  return { endpoint: url.origin, token, remoteProjectId: remoteProjectId.trim(), nodeId: previous?.endpoint === url.origin ? previous.nodeId : randomUUID() };
 }
 
 export async function saveTaskServiceConfig(directory: string, config: TaskServiceConfig): Promise<void> {

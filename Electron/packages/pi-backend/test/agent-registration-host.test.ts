@@ -63,6 +63,11 @@ it('keeps local drafts isolated and publishes, updates and pulls the same regist
     expect(await backend.handle('listManagedAgents', [project.id, 'local'])).toEqual([pulled]);
     const status = await backend.handle('getTaskServiceStatus', [project.id]) as { endpoint?: string; remoteProjectId?: string };
     expect(status).toMatchObject({ endpoint, remoteProjectId: 'purchase' });
+    records.set(draft.id, { ...records.get(draft.id)!, projectScopes: ['连锁管理'], teamWide: false, version: records.get(draft.id)!.version + 1 });
+    await backend.handle('connectTaskService', [project.id, `${endpoint}/#token=fixture`, '连锁管理']);
+    const remapped = await backend.handle('saveManagedAgent', [project.id, pulled, 'register']) as AgentConfig;
+    expect(remapped.registration).toMatchObject({ projectId: '连锁管理', nodeId: registered.registration?.nodeId });
+    expect(records.get(draft.id)).toMatchObject({ projectScopes: ['连锁管理'], teamWide: false, executionNodeId: registered.registration?.nodeId });
   } finally {
     await backend.close(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(root, { recursive:true, force:true, maxRetries:10, retryDelay:100 });

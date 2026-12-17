@@ -42,14 +42,15 @@ export class TaskServiceClient {
   }
   async registerAgent(draft: AgentConfig): Promise<NonNullable<AgentConfig['registration']>> {
     const previous = draft.registration;
-    if (previous && (previous.endpoint !== this.config.endpoint || previous.projectId !== this.config.remoteProjectId || previous.nodeId !== this.config.nodeId)) {
-      throw new Error('此 Agent 已绑定其他服务、项目或设备，请创建新的本地 Agent。');
+    if (previous && (previous.endpoint !== this.config.endpoint || previous.nodeId !== this.config.nodeId)) {
+      throw new Error('此 Agent 已绑定其他服务或设备，请创建新的本地 Agent。');
     }
     const current = (await this.listAgents()).find(agent => agent.id === (previous?.agentId ?? draft.id));
     if (current && current.executionNodeId !== this.config.nodeId) throw new Error('此 Agent 已绑定其他设备');
     const { registration: _registration, ...definition } = draft;
     const saved = await this.request('agents', { ...definition, id: previous?.agentId ?? draft.id,
-      version: previous?.version ?? current?.version ?? 0, teamWide: true, projectScopes: [],
+      version: current?.version ?? previous?.version ?? 0,
+      teamWide: current?.teamWide ?? true, projectScopes: current?.projectScopes ?? [],
       executionNodeId: this.config.nodeId, executionNodeName: hostname() }) as AgentConfig;
     return { agentId: saved.id, version: saved.version, endpoint: this.config.endpoint,
       projectId: this.config.remoteProjectId, nodeId: this.config.nodeId, syncedVersion: draft.version };

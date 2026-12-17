@@ -35,7 +35,7 @@ export function TaskServiceConnection({ host, projectId }: { host: PipiHostAPI; 
     }}>
       <label>团队访问链接<input type="password" required value={link} onChange={event => setLink(event.target.value)} /></label>
       <label>团队项目标识<input required value={remoteProject} onChange={event => setRemoteProject(event.target.value)} /></label>
-      <p>请粘贴管理员提供的完整客户端连接链接（含 #token= 连接凭证），普通网页地址不能用于首次连接。团队项目标识只填项目名称标识，例如 primate-purchase，不填网址或本地目录。每个工作目录单独连接。</p>
+      <p>请粘贴管理员提供的完整客户端连接链接（含 #token= 连接凭证），普通网页地址不能用于首次连接。团队项目标识只填项目名称标识，例如 primate-purchase，不填网址或本地目录。每个工作目录单独连接；切换团队项目后，请在 Agent 列表点击“同步到中央”。</p>
       <button disabled={connecting}>{connecting ? '正在连接…' : '保存连接'}</button>
       <button type="button" disabled={connecting} onClick={() => { setConfiguring(false); setLink('') }}>取消</button>
     </form>}
