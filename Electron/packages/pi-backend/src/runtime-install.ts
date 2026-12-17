@@ -66,7 +66,7 @@ export function syncTree(source: string, dest: string, report: InstallReport = e
   // tree before assembling their paths.
   const staging = `${dest}.staging-${process.pid}-${(stagingSeq += 1)}`;
   try {
-    rmSync(staging, { recursive: true, force: true });
+    rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     const skip = new Set(SKIP_ENTRIES);
     if (options.keepNodeModules) skip.delete("node_modules");
     if (options.keepDist) skip.delete("dist");
@@ -75,11 +75,12 @@ export function syncTree(source: string, dest: string, report: InstallReport = e
       return !skip.has(name) && !name.endsWith(".tsbuildinfo");
     } });
     writeFileSync(join(staging, SIGNATURE_FILE), JSON.stringify({ signature, installedAt: new Date().toISOString() }), "utf8");
-    rmSync(dest, { recursive: true, force: true });
+    rmSync(dest, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     renameSync(staging, dest);
     report.installed.push(dest);
   } catch (error) {
-    rmSync(staging, { recursive: true, force: true });
+    // Cleanup must never mask the installation error or abort an otherwise usable host.
+    try { rmSync(staging, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); } catch { /* next refresh can retry */ }
     report.failures.push(`${dest}: ${error instanceof Error ? error.message : String(error)}`);
   }
   return report;

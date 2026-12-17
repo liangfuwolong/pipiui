@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: computer-use
-description: Completes one desktop goal in one private episode by planning, operating, reconciling, recovering, and verifying without delegation.
+description: 在独立执行过程中完成桌面任务，负责规划、操作、恢复和验证。
 mode: worker
 capabilities:
   filesystem: workspace-write

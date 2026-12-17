@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: general-purpose
-description: Grok-style full-capability worker. Uses an isolated worktree by default; isolation=none shares the assigned cwd.
+description: 通用任务执行员，默认使用隔离工作区。
 model: xai/grok-4.5:high
 mode: worker
 capabilities:

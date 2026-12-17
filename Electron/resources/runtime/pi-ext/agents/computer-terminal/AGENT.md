@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: computer-terminal
-description: Bounded file and terminal worker for Computer Tasks. Reports only to the Computer Use Leader.
+description: 负责限定范围的文件和终端操作，并向桌面任务负责人汇报。
 mode: worker
 worktree: none
 deliverable: verdict

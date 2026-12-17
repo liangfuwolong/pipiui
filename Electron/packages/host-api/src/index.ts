@@ -1,8 +1,12 @@
 /** Versioned, transport-neutral contract used by every Pipi UI. */
 export * from "./plan.js";
 export * from "./external-session.js";
+export * from "./agent-task.js";
+export * from "./project-knowledge.js";
+export * from "./task-envelope.js";
 import type { PlanEvent, PlanSnapshot } from "./plan.js";
 import type { ExternalSession, ExternalSessionHistory, SessionAdoptedFrom } from "./external-session.js";
+import type { AgentConfig, Task, TaskEvent } from "./agent-task.js";
 export const PIPI_HOST_PROTOCOL_VERSION = 2 as const;
 /** Stable Electron IPC channel for the Pipi host protocol. */
 export const PIPI_HOST_IPC_CHANNEL = "pipi-host:v1";
@@ -642,7 +646,9 @@ export type ExtensionDescriptor = {
 export type ExtensionCapabilityGrant = {
   capabilities: readonly string[];
 };
+export type TaskHostEvent = { projectId: string; event: TaskEvent };
 export type HostEvent =
+  | { protocolVersion: typeof PIPI_HOST_PROTOCOL_VERSION; channel: "task"; event: TaskHostEvent }
   | { protocolVersion: typeof PIPI_HOST_PROTOCOL_VERSION; channel: "stream"; event: StreamEvent }
   | { protocolVersion: typeof PIPI_HOST_PROTOCOL_VERSION; channel: "agents"; event: AgentEvent }
   | { protocolVersion: typeof PIPI_HOST_PROTOCOL_VERSION; channel: "terminal"; event: TerminalEvent }
@@ -655,6 +661,27 @@ export type HostEvent =
 
 export interface PipiHostAPI {
   readonly protocolVersion: typeof PIPI_HOST_PROTOCOL_VERSION;
+  /** Optional local Agent task bridge; older hosts omit these methods. */
+  taskCollaboration?(projectId: string, taskId: string, input?: Record<string, unknown>): Promise<any>;
+  getTaskWorkflow?(projectId: string, taskId: string): Promise<any>;
+  submitTaskWorkflow?(projectId: string, taskId: string, input: { version: number; decision: string; editedText: string; delivery?: Record<string,string>; codeVersion?: {sourceId?:string;repository:string;branch:string;commit:string}; materials: Array<{ name: string; text: string }> }): Promise<any>;
+  listLocalTasks?(projectId: string): Promise<Task[]>;
+  listAgentMembers?(projectId: string): Promise<Array<{id: string; name: string; username: string; active: boolean}>>;
+  listManagedAgents?(projectId: string, source?: 'local'): Promise<AgentConfig[]>;
+  projectContext?(projectId:string, input?: {action:'publish'|'sync'|'search'|'git-list'|'git-save';name?:string;query?:string;repositoryUrl?:string;branch?:string;credentialRef?:string}):Promise<any>;
+  getProjectKnowledge?(projectId:string):Promise<import('./project-knowledge.js').ProjectKnowledgeStatus|null>;
+  checkProjectKnowledge?(projectId:string):Promise<import('./project-knowledge.js').KnowledgeFreshness>;
+  buildProjectKnowledge?(projectId:string, includeCentral:boolean):Promise<import('./project-knowledge.js').ProjectKnowledgeStatus>;
+  importKnowledgeDocument?(projectId:string, name:string, text:string):Promise<void>;
+  searchProjectKnowledge?(projectId:string, query:string):Promise<import('./project-knowledge.js').KnowledgeMatch[]>;
+  saveManagedAgent?(projectId: string, agent: AgentConfig, mode?: 'local' | 'register' | 'pull'): Promise<AgentConfig>;
+  connectTaskService?(projectId: string, connectionUrl: string, remoteProjectId: string): Promise<void>;
+  getTaskServiceStatus?(projectId: string): Promise<{ connected: boolean; endpoint?: string; remoteProjectId?: string; runningTaskId?: string; error?: string }>;
+  createLocalTask?(projectId: string, input: Omit<Task, "id" | "createdAt" | "updatedAt"> & Partial<Pick<Task, "id" | "createdAt" | "updatedAt">>): Promise<Task>;
+  startTask?(projectId: string, taskId: string): Promise<Task>;
+  cancelTask?(projectId: string, taskId: string): Promise<Task>;
+  pauseTask?(projectId: string, taskId: string): Promise<Task>;
+  subscribeTaskEvents?(projectId: string, listener: (event: TaskHostEvent) => void): Unsubscribe;
   listProjects(): Promise<Project[]>; listSessions(projectId: string): Promise<Session[]>;
   /**
    * Read-only sessions written by other local agents for this project cwd.
@@ -921,6 +948,26 @@ function apiFrom(
   const api: PipiHostAPI = {
     protocolVersion: PIPI_HOST_PROTOCOL_VERSION,
     listProjects: () => invoke("listProjects"),
+    taskCollaboration: (projectId, taskId, input) => invoke("taskCollaboration", projectId, taskId, input),
+    getTaskWorkflow: (projectId, taskId) => invoke("getTaskWorkflow", projectId, taskId),
+    submitTaskWorkflow: (projectId, taskId, input) => invoke("submitTaskWorkflow", projectId, taskId, input),
+    listLocalTasks: projectId => invoke("listLocalTasks", projectId),
+    listAgentMembers: (projectId) => invoke("listAgentMembers", projectId),
+    listManagedAgents: (projectId, source) => invoke("listManagedAgents", projectId, source),
+    projectContext: (projectId, input) => invoke("projectContext", projectId, input),
+    getProjectKnowledge: projectId=>invoke('getProjectKnowledge',projectId),
+    checkProjectKnowledge: projectId=>invoke('checkProjectKnowledge',projectId),
+    buildProjectKnowledge: (projectId,includeCentral)=>invoke('buildProjectKnowledge',projectId,includeCentral),
+    importKnowledgeDocument: (projectId,name,text)=>invoke('importKnowledgeDocument',projectId,name,text),
+    searchProjectKnowledge: (projectId,query)=>invoke('searchProjectKnowledge',projectId,query),
+    saveManagedAgent: (projectId, agent, mode) => invoke("saveManagedAgent", projectId, agent, mode),
+    connectTaskService: (projectId, connectionUrl, remoteProjectId) => invoke("connectTaskService", projectId, connectionUrl, remoteProjectId),
+    getTaskServiceStatus: projectId => invoke("getTaskServiceStatus", projectId),
+    createLocalTask: (projectId, input) => invoke("createLocalTask", projectId, input),
+    startTask: (projectId, taskId) => invoke("startTask", projectId, taskId),
+    cancelTask: (projectId, taskId) => invoke("cancelTask", projectId, taskId),
+    pauseTask: (projectId, taskId) => invoke("pauseTask", projectId, taskId),
+    subscribeTaskEvents: (projectId, listener) => subscribe("task", event => event.channel === "task" && event.event.projectId === projectId, event => listener((event as Extract<HostEvent, { channel: "task" }>).event)),
     listSessions: projectId => invoke("listSessions", projectId),
     listExternalSessions: projectId => invoke("listExternalSessions", projectId),
     getProjectPaths: () => invoke("getProjectPaths"),

@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: computer-use-leader
-description: Supervises one natural-language Computer Task, including planning, recovery, and the final report, without operating the desktop itself.
+description: 负责桌面任务的规划、协调、异常恢复与最终报告。
 mode: read-only
 capabilities:
   filesystem: none

@@ -353,6 +353,8 @@ export async function installMemoryBrokerExtension(
     // The pure classifier rejects chat, translation, simple writing, and
     // already-known facts; failures remain fail-soft and inject nothing.
     pi.on("before_agent_start", async (event) => {
+      // triggerTurn's custom messages are not user requests for automatic recall.
+      if ((event as typeof event & { messageType?: string }).messageType === "custom") return;
       const text = eventText({ text: event.prompt });
       if (!text || !retrieval) return;
       try {

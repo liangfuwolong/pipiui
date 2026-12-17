@@ -19,7 +19,8 @@ export default defineConfig({
     // `.pi/worktrees` / `.worktrees` hold live in-app agent worktrees: their
     // copied test files must never run from this workspace (positional file
     // filters match them even though the default include glob skips dot-dirs).
-    exclude: ['**/node_modules/**', '**/dist/**', 'resources/runtime/**', '**/.pi/**', '**/.worktrees/**'],
+    // The control server uses node:test and runs against PostgreSQL separately.
+    exclude: ['**/node_modules/**', '**/dist/**', 'resources/runtime/**', '**/.pi/**', '**/.worktrees/**', 'apps/control-server/test/**'],
     testTimeout: 15_000,
   },
 })

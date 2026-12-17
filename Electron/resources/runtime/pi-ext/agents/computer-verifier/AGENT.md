@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: computer-verifier
-description: Observes the pinned desktop target and independently verifies postconditions without mutation.
+description: 只读观察指定桌面目标，独立验证结果，不执行修改。
 mode: read-only
 capabilities:
   filesystem: none

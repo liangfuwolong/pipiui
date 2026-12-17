@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertEmbeddedRuntimeTree, runtimeStagingPrefix } from './runtime-package-contract.mjs'
+import { prepareWindowsSharedProfile } from './windows-shared-profile.mjs'
 
 const electronRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const defaultRuntimesRoot = join(electronRoot, '.embedded-runtimes')
@@ -382,9 +383,7 @@ async function bytesWithPinnedChecksum(cacheRoot, asset) {
 async function extractNode(archive, asset, destination) {
   if (asset.archive.endsWith('.zip')) {
     if (process.platform === 'win32') {
-      const quotedArchive = archive.replaceAll("'", "''")
-      const quotedDestination = destination.replaceAll("'", "''")
-      run('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${quotedArchive}' -DestinationPath '${quotedDestination}' -Force`])
+      run('tar.exe', ['-xf', archive, '-C', destination])
     } else run('unzip', ['-q', archive, '-d', destination])
   } else run('tar', ['-xzf', archive, '-C', destination])
 }
@@ -487,6 +486,7 @@ async function buildRuntime({ asset, destination, key, platform, arch, runtimesR
     })
 
     const nodeModules = join(piLib, 'node_modules')
+    if (platform === 'win32') await prepareWindowsSharedProfile(nodeModules)
     await rm(join(nodeModules, 'pipiui-electron-workspace'), { recursive: true, force: true })
     // npm links the prefix package back to itself; 7za then fails the Windows NSIS archive.
     await rm(join(nodeModules, 'pipiui-embedded-pi-runtime'), { recursive: true, force: true })

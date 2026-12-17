@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: explore
-description: Grok-style research agent. Searches the web and the repository, reads, greps, and runs shell, but does not edit files.
+description: 检索网页与代码仓库，阅读资料和执行查询，不修改文件。
 model: xai/grok-4.5:medium
 mode: read-only
 capabilities:

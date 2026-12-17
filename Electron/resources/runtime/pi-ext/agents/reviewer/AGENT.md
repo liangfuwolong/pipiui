@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: reviewer
-description: Read-only code review specialist for quality and security.
+description: 只读代码审查，检查代码质量、安全性和回归风险。
 model: xai/grok-4.5:high
 mode: read-only
 capabilities:

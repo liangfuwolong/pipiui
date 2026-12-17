@@ -1,0 +1,43 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pipiui
+      POSTGRES_USER: pipiui
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?required}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pipiui -d pipiui"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  control:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://pipiui:${POSTGRES_PASSWORD}@postgres:5432/pipiui
+      CONTROL_TOKEN: ${CONTROL_TOKEN:?required}
+      GIT_MIRROR_ROOT: /git-mirrors
+      GIT_SSH_KEY: /tmp/pipiui-git/yunxiao_ed25519
+      GIT_KNOWN_HOSTS: /tmp/pipiui-git/codeup_known_hosts
+      OBSIDIAN_VAULT_ROOT: /obsidian-vaults
+      KNOWLEDGE_GIT_WORKTREE: /knowledge-work
+      KNOWLEDGE_GIT_REMOTE: git@codeup.aliyun.com:663c85007e0d2054e4fe7997/knowledge.git
+      KNOWLEDGE_GIT_PROJECTS: primate-purchase
+      KNOWLEDGE_GIT_BRANCH: master
+    volumes:
+      - /opt/pipiui/git-mirrors:/git-mirrors
+      - /opt/pipiui/secrets/git:/run/secrets/git:ro
+      - /opt/pipiui/obsidian-vaults:/obsidian-vaults
+      - /opt/pipiui/knowledge-work:/knowledge-work
+    ports:
+      - "8210:8210"
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  postgres-data:

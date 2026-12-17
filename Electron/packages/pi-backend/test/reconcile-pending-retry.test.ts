@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { createPiHostBackend } from "../src/index.js";
 
@@ -34,7 +35,7 @@ async function fixture() {
     runtimeRoot: root,
     piPath: process.execPath,
     env: { ...process.env, PIPIUI_TEST_SESSION_PATH: sessionPath },
-    spawn: (_bin, _args, options) => spawn(process.execPath, [new URL("./fake-pi-terminal-projection.mjs", import.meta.url).pathname], options) as any,
+    spawn: (_bin, _args, options) => spawn(process.execPath, [fileURLToPath(new URL("./fake-pi-terminal-projection.mjs", import.meta.url))], options) as any,
   });
 }
 
@@ -47,10 +48,13 @@ describe("reconcile pending retry (fix 1)", () => {
     });
     // final-pending-then-clear: first get_state pendingMessageCount=1, then after ~80ms clears.
     // Old code returned immediately at first_state_pending and never settled without enqueue.
-    await backend.handle("sendPrompt", ["s1", "final-pending-then-clear"]);
-    await eventually(() => statuses.includes("settled"), 2_500);
-    off();
-    expect(statuses).toEqual(["started", "settled"]);
-    await backend.close();
+    try {
+      await backend.handle("sendPrompt", ["s1", "final-pending-then-clear"]);
+      await eventually(() => statuses.includes("settled"), 2_500);
+      expect(statuses).toEqual(["started", "settled"]);
+    } finally {
+      off();
+      await backend.close();
+    }
   });
 });

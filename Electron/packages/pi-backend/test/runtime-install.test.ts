@@ -2,10 +2,11 @@ import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { BUNDLED_MANIFEST_EXTENSIONS, installRuntimeTree, syncTree, treeSignature } from "../src/runtime-install.js";
 
-const runtimeSource = new URL("../../../resources/runtime", import.meta.url).pathname;
+const runtimeSource = fileURLToPath(new URL("../../../resources/runtime", import.meta.url));
 const temp = () => mkdtemp(join(tmpdir(), "runtime-install-"));
 
 describe("syncTree", () => {

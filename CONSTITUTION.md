@@ -1,5 +1,9 @@
 # PipiUI Constitution / 项目宪章
 
+## 本次 Windows 构建例外
+
+2026-12-09 用户授权本次多 Agent 改造在 `D:\pipiui\pipiui` 使用现有 `Electron` workspace 的 `package:win` 流程生成 Windows 客户端。本文 macOS 唯一打包地点与指定技能要求对此次 Windows 构建豁免。构建、产物和运行验证须分别记录。
+
 Binding rules for humans and coding agents. Short and enforceable.
 人类与 coding agent 均须遵守。短、可执行、无例外（除非用户明确豁免）。
 

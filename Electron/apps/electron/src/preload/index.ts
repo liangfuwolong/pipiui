@@ -60,6 +60,14 @@ export function exposePipiRemoteControl(
 
 exposePipiHost(contextBridge, ipcRenderer)
 exposePipiRemoteControl(contextBridge, ipcRenderer)
+contextBridge.exposeInMainWorld('pipiTaskNotifications', {
+  show: (input: { id: string; title: string; body: string }) => ipcRenderer.send('pipiui:task-notification', input),
+  subscribe: (listener: (event: { id: string; error?: string }) => void) => {
+    const handler = (_event: unknown, value: { id: string; error?: string }) => listener(value)
+    ipcRenderer.on('pipiui:task-notification-click', handler)
+    return () => ipcRenderer.removeListener('pipiui:task-notification-click', handler)
+  }
+})
 
 declare global {
   interface Window {

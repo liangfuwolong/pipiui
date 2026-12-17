@@ -1,0 +1,34 @@
+import {useEffect,useState} from 'react'
+import './portfolio-board.css'
+
+type Request=(path:string,input?:unknown)=>Promise<any>
+type Item={id:string;projectId:string;title:string;stage?:string;status?:string;workflowId?:string;systemName?:string;ownerId?:string;createdAt:number;plan?:{estimateHours?:number|null;actualHours?:number|null;dueDate?:string};workPackages?:{workflowId:string;systemName:string;stage:string}[]}
+type Board={projects:{projectId:string;workflows:number;tasks:number}[];items:Item[];members:{id:string;name:string}[];nextCursor:string|null;scope:'team'|'member'}
+const flowColumns=[['产品评估',['product','product_review']],['研发',['development','development_review']],['代码审查',['cr','cr_review']],['测试验收',['test','acceptance']],['发布',['release','release_review']],['已完成',['completed']]] as const
+const taskColumns=[['待执行',['draft','queued','assigned']],['执行中',['running']],['待处理',['waiting_approval','waiting_dependency','paused']],['失败',['failed']],['已完成',['completed']],['已取消',['cancelled']]] as const
+const stateNames:Record<string,string>={product:'产品评估',product_review:'需求确认',development:'研发分析',development_review:'研发审核',cr:'代码审查',cr_review:'审查确认',test:'测试分析',acceptance:'人工验收',release:'打包发布',release_review:'发布确认',completed:'已完成',draft:'草稿',queued:'排队中',assigned:'已派单',running:'执行中',waiting_approval:'待审批',waiting_dependency:'等依赖',paused:'已暂停',failed:'失败',cancelled:'已取消'}
+
+export function PortfolioBoard({request,openItem}:{request:Request;openItem:(projectId:string,kind:'workflow'|'task',id:string)=>void}){
+ const [kind,setKind]=useState<'workflow'|'task'>('workflow'),[project,setProject]=useState(''),[state,setState]=useState(''),[owner,setOwner]=useState(''),[search,setSearch]=useState(''),[query,setQuery]=useState(''),[includeTest,setIncludeTest]=useState(false)
+ const [data,setData]=useState<Board|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[revision,setRevision]=useState(0)
+ const load=async(cursor?:string)=>{
+  setLoading(true);setError('')
+  try{const params=new URLSearchParams({kind});if(project)params.set('projectId',project);if(state)params.set('state',state);if(owner)params.set('ownerId',owner);if(query)params.set('query',query);if(includeTest)params.set('includeTest','true');if(cursor)params.set('cursor',cursor)
+   const next=await request(`portfolio-board?${params}`) as Board
+   setData(current=>cursor&&current?{...next,items:[...current.items,...next.items]}:next)
+  }catch(cause){setError(String(cause))}finally{setLoading(false)}
+ }
+ useEffect(()=>{let cancelled=false;setData(null);const params=new URLSearchParams({kind});if(project)params.set('projectId',project);if(state)params.set('state',state);if(owner)params.set('ownerId',owner);if(query)params.set('query',query);if(includeTest)params.set('includeTest','true');void request(`portfolio-board?${params}`).then((next:Board)=>{if(!cancelled){setData(next);setError('')}}).catch(cause=>{if(!cancelled)setError(String(cause))});return()=>{cancelled=true}},[kind,project,state,owner,query,includeTest,request,revision])
+ const columns=kind==='workflow'?flowColumns:taskColumns
+ const total=data?.projects.reduce((sum,p)=>sum+(kind==='workflow'?p.workflows:p.tasks),0)||0
+ const names=new Map(data?.members.map(member=>[member.id,member.name])||[])
+ return <section className="portfolio-board" aria-label="跨项目统一看板">
+  <header><div><h2>项目总看板</h2><p>{data?.scope==='member'?'展示你有权限的项目。':'展示团队项目。'}需求和任务保留项目归属，点击卡片会进入原项目处理。</p></div><button onClick={()=>setRevision(v=>v+1)} disabled={loading}>刷新看板</button></header>
+  {error&&<p role="alert">{error}<button onClick={()=>setError('')}>关闭</button></p>}
+  {data&&<div className="portfolio-projects"><button className={!project?'selected':''} onClick={()=>setProject('')}>全部项目 <strong>{data.projects.length}</strong></button>{data.projects.map(entry=><button className={project===entry.projectId?'selected':''} key={entry.projectId} onClick={()=>setProject(entry.projectId)}>{entry.projectId}<small>{entry.workflows} 需求 · {entry.tasks} 任务</small></button>)}</div>}
+  <div className="portfolio-toolbar"><div className="portfolio-kind"><button aria-current={kind==='workflow'?'page':undefined} onClick={()=>{setKind('workflow');setState('')}}>需求看板</button><button aria-current={kind==='task'?'page':undefined} onClick={()=>{setKind('task');setState('')}}>任务看板</button></div><label>状态<select value={state} onChange={event=>setState(event.target.value)}><option value="">全部状态</option>{columns.flatMap(([,values])=>values).map(value=><option value={value} key={value}>{stateNames[value]||value}</option>)}</select></label><label>负责人<select value={owner} onChange={event=>setOwner(event.target.value)}><option value="">全部成员</option>{data?.members.map(member=><option key={member.id} value={member.id}>{member.name}</option>)}</select></label><form onSubmit={event=>{event.preventDefault();setQuery(search.trim())}}><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="搜索需求、任务或系统"/><button>搜索</button></form><label className="portfolio-test-toggle"><input type="checkbox" checked={includeTest} onChange={event=>{setIncludeTest(event.target.checked);setProject('')}}/>显示历史联调项目</label></div>
+  <p className="portfolio-summary">{project||'全部项目'} · {kind==='workflow'?'需求':'任务'}共 {project?(data?.projects.find(item=>item.projectId===project)?.[kind==='workflow'?'workflows':'tasks']||0):total} 项 · 当前载入 {data?.items.length||0} 项{data?.nextCursor?'，可继续加载历史':''}</p>
+  {!data?<p>正在加载项目看板…</p>:<div className="portfolio-columns">{columns.map(([heading,values])=><section key={heading} className="portfolio-column"><header><h3>{heading}</h3><span>{data.items.filter(item=>values.includes((kind==='workflow'?item.stage:item.status) as never)).length}</span></header>{data.items.filter(item=>values.includes((kind==='workflow'?item.stage:item.status) as never)).map(item=><article key={`${item.projectId}:${item.id}`}><div className="portfolio-card-meta"><span>{item.projectId}</span><span>{stateNames[item.stage||item.status||'']||item.stage||item.status}</span></div><h4>{item.title}</h4><p>负责人 {names.get(item.ownerId||'')||'未分配'}</p>{item.workPackages?.length?<ul className="portfolio-packages">{item.workPackages.map(pack=><li key={pack.workflowId}>{pack.systemName} · {stateNames[pack.stage]||pack.stage}</li>)}</ul>:<p>{item.systemName||'未关联业务系统'}</p>}{item.plan?.dueDate&&<p>截止 {item.plan.dueDate}</p>}<button onClick={()=>openItem(item.projectId,kind,item.id)}>进入项目处理</button></article>)}{!data.items.some(item=>values.includes((kind==='workflow'?item.stage:item.status) as never))&&<p className="portfolio-empty">暂无工作项</p>}</section>)}</div>}
+  {data?.nextCursor&&<div className="portfolio-more"><button disabled={loading} onClick={()=>void load(data.nextCursor||undefined)}>{loading?'正在加载…':'加载更多历史工作项'}</button></div>}
+ </section>
+}

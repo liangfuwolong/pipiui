@@ -1,5 +1,9 @@
 # Agents — read this first
 
+## 本次 Windows 改造的用户授权例外
+
+2026-12-09，用户明确授权在 `D:\pipiui\pipiui` 完成本次多 Agent 平台改造并生成 Windows 客户端。此工作区可以使用仓库现有 `Electron` workspace 的 `package:win` 流程。下文指定 macOS 主工作区及 `pipiui-electron-build` 技能的限制不适用于这次 Windows 构建。仍须检查构建结果、安装包路径与时间戳，并如实报告未验证的运行行为。
+
 ## Constitution (binding)
 
 **Read and follow [`CONSTITUTION.md`](./CONSTITUTION.md).**

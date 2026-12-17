@@ -1,3 +1,4 @@
+import { renameWithRetry } from "./rename-with-retry.js";
 import { existsSync, promises as fs, readFileSync, unlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -134,7 +135,7 @@ export class LeaseManager {
     const next: LeaseRecord = { ...current, heartbeatAt: new Date(this.now()).toISOString(), expiresAt: new Date(this.now() + this.ttlMs).toISOString() };
     const temporary = `${this.leasePath}.${this.instanceId}.tmp`;
     await fs.writeFile(temporary, JSON.stringify(next));
-    await fs.rename(temporary, this.leasePath);
+    await renameWithRetry(temporary, this.leasePath);
     return { sessionId: this.sessionId, writable: true, holder: next };
   }
 

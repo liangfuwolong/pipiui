@@ -110,7 +110,7 @@ describe("server browser host", () => {
       PIPIUI_SERVER_PUBLIC_ORIGIN: "http://localhost:5173",
     } as NodeJS.ProcessEnv);
     expect(options).toMatchObject({ host: "127.0.0.1", port: 0, publicOrigin: "http://localhost:5173" });
-    expect(options.backendOptions?.authHelperPath).toMatch(/resources\/runtime\/auth\/pi-auth-helper\.mjs$/);
+    expect(options.backendOptions?.authHelperPath?.replaceAll("\\", "/")).toMatch(/resources\/runtime\/auth\/pi-auth-helper\.mjs$/);
 
     active = startServer({ ...options, backend: quietBackend() });
     const port = await active.listen();
@@ -152,6 +152,19 @@ else console.log(JSON.stringify({ok:false,error:"unsupported test command"}));
     expect(providers).toMatchObject([{ id: "deepseek", authenticated: true, authType: "api_key" }]);
     expect(JSON.stringify({ models, providers })).not.toContain("server-test-secret");
     await closeSocket(socket);
+  });
+
+  it("accepts validated task envelopes through the interop endpoint", async () => {
+    const received: unknown[] = [];
+    active = startServer({ pairing: false, taskEnvelopeHandler: async envelope => { received.push(envelope); return envelope; } });
+    const port = await active.listen();
+    const origin = `http://127.0.0.1:${port}`;
+    const invalid = await fetch(`${origin}/api/task-envelope`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId: "missing" }) });
+    expect(invalid.status).toBe(400);
+    const valid = { messageId: "m1", taskId: "t1", source: "dify", target: "pipiui", type: "task.create", attempt: 1, timestamp: 1, payload: { title: "Review" } };
+    const accepted = await fetch(`${origin}/api/task-envelope`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(valid) });
+    expect(accepted.status).toBe(202);
+    expect(received).toEqual([valid]);
   });
 
   it("serves the packages/ui browser build only after a Relay-compatible random pairing link is claimed", async () => {

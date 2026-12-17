@@ -1,3 +1,6 @@
+import { captureTaskCode } from './task-code-evidence.js';
+import { renameWithRetry } from "./rename-with-retry.js";
+import { prepareTaskServiceConfig, saveTaskServiceConfig, taskServiceDirectoryKey } from "./task-service-config.js";
 import { ChildProcessWithoutNullStreams, execFile, spawn } from "node:child_process";
 import { closeSync, constants as fsConstants, createReadStream, createWriteStream, existsSync, lstatSync, openSync, readFileSync, watch, writeSync, promises as fs } from "node:fs";
 import { homedir } from "node:os";
@@ -23,6 +26,7 @@ import {
   type HostBackend,
   type HostEvent,
   type HostMethod,
+  type TaskEvent as HostTaskEvent,
   type HistoryEntry,
   type HistoryTool,
   type Model,
@@ -90,6 +94,12 @@ import {
   type QueuedMessage,
 } from "./message-queue.js";
 import { FileQueueStore, type QueueStore } from "./queue-store.js";
+import { TaskRunner, TaskStore } from "./task-runner.js";
+import { AgentRegistry } from "./agent-registry.js";
+import { managedTaskPolicySource } from "./managed-task-policy.js";
+import { ProjectKnowledge } from './project-knowledge.js';
+import { TaskServiceClient, type TaskServiceConfig } from "./task-service-client.js";
+import { SupervisorRunner, SupervisorStore, type SupervisorDispatcher } from "./supervisor.js";
 import {
   StopEscalationScheduler,
   defaultStopEscalationHooks,
@@ -376,6 +386,38 @@ export {
   type SessionMessageQueueOptions,
 } from "./message-queue.js";
 export { FileQueueStore, type QueueStore } from "./queue-store.js";
+export { DifyAdapter, DifyAdapterError, jsonSafe, mapDifyStatus, parseDifyWebhook, validateDifyConfig, type DifyAdapterConfig, type DifyTaskCreationInput, type DifyTransport, type DifyTransportRequest, type DifyTransportResponse } from "./dify-adapter.js";
+export {
+  TaskStore,
+  taskStoreForProject,
+  type Task,
+  type TaskStatus,
+} from "./task-store.js";
+export {
+  TaskRunner,
+  type TaskEvent,
+  type TaskExecutor,
+  type TaskEventListener,
+  type TaskRunnerOptions,
+} from "./task-runner.js";
+export {
+  TaskEnvelopeClient,
+  type TaskEnvelopeRequest,
+  type TaskEnvelopeResponse,
+  type TaskEnvelopeRequestFn,
+  type PendingEnvelope,
+  type TaskEnvelopeClientOptions,
+} from "./task-transport.js";
+export {
+  SupervisorStore,
+  SupervisorRunner,
+  SUPERVISOR_STATUSES,
+  type SupervisorTask,
+  type SupervisorStatus,
+  type SupervisorDispatcher,
+  type SupervisorDispatchResult,
+  type SupervisorRunnerOptions,
+} from "./supervisor.js";
 export {
   DEFAULT_STOP_ESCALATION_DELAYS,
   StopEscalationScheduler,
@@ -489,7 +531,7 @@ async function writeCanonicalModelsFile(path: string, contents: string): Promise
     } finally {
       await handle.close();
     }
-    await fs.rename(temporary, path);
+    await renameWithRetry(temporary, path);
     await tightenCanonicalFileMode(path);
   } catch (error) {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
@@ -567,6 +609,8 @@ export type PiBackendOptions = {
   externalSessionRoots?: ExternalSessionRoots;
   /** Injectable registry for tests; defaults to bundled builtins. */
   extensionRegistry?: ExtensionRegistry;
+  /** Optional persistent supervisor loop for dependency-aware local work. */
+  supervisor?: { root: string; dispatch: SupervisorDispatcher; intervalMs?: number; maxConcurrent?: number };
 };
 
 async function swiftCanonicalProjectPaths(env: NodeJS.ProcessEnv): Promise<string[] | undefined> {
@@ -933,7 +977,7 @@ async function rewriteSessionCwd(path: string, cwd: string): Promise<void> {
     await fs.writeFile(tmp, JSON.stringify({ ...header, cwd }) + "\n", { mode: stat.mode });
     if (firstNewline >= 0 && firstNewline + 1 < stat.size)
       await pipeline(createReadStream(path, { start: firstNewline + 1 }), createWriteStream(tmp, { flags: "a" }));
-    await fs.rename(tmp, path);
+    await renameWithRetry(tmp, path);
   } catch (error) {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
     throw error;
@@ -1556,6 +1600,11 @@ type IsolatedProjectHome = {
 export class PiHostBackend implements HostBackend {
   readonly protocolVersion = 2 as const;
   private listeners = new Set<(event: HostEvent) => void>();
+  private taskRunners = new Map<string, TaskRunner<unknown>>();
+  private taskServiceClients = new Map<string, TaskServiceClient>();
+  private taskServiceDirectories = new Map<string, TaskServiceClient>();
+  private supervisorRunner?: SupervisorRunner;
+  private supervisorTimer?: ReturnType<typeof setInterval>;
   private openedDocumentPaths: string[] = [];
   private readonly documentInjections = new DocumentInjectionStore();
   private readonly documentWatcher = new DocumentFileWatcher((path) => {
@@ -1728,6 +1777,18 @@ export class PiHostBackend implements HostBackend {
   constructor(options: PiBackendOptions = {}) {
     this.terminalSessionDeleted = options.terminalSessionDeleted;
     this.compactionConfiguration = options.compaction;
+    if (options.supervisor) {
+      const supervisor = options.supervisor;
+      this.supervisorRunner = new SupervisorRunner({
+        store: new SupervisorStore(supervisor.root),
+        dispatch: supervisor.dispatch,
+        maxConcurrent: supervisor.maxConcurrent,
+      });
+      const intervalMs = Math.max(1000, supervisor.intervalMs ?? 10_000);
+      this.supervisorTimer = setInterval(() => { void this.supervisorRunner?.tick().catch(error => console.warn("[supervisor] tick failed", error)); }, intervalMs);
+      this.supervisorTimer.unref?.();
+      void this.supervisorRunner.tick().catch(error => console.warn("[supervisor] initial tick failed", error));
+    }
     this.computerDescriptor = options.computerDescriptor;
     this.computerUsable = options.computerUsable ?? (() => false);
     this.agentDir = options.agentDir ?? join(homedir(), ".pi", "agent");
@@ -2012,8 +2073,11 @@ export class PiHostBackend implements HostBackend {
 
   /** Graceful connection teardown for hosts that allocate one backend per client. */
   async close(): Promise<void> {
+    await Promise.all([...new Set(this.taskServiceClients.values())].map(client => client.stop()));
     this.persistAgentLogs();
     this.persistAgents();
+    if (this.supervisorTimer) clearInterval(this.supervisorTimer);
+    this.supervisorTimer = undefined;
     this.closed = true;
     this.stopEscalation.cancelAll();
     this.stopOrphanReconcileTimer();
@@ -2607,8 +2671,156 @@ export class PiHostBackend implements HostBackend {
     return this.modelsLoaded;
   }
   async handle(method: HostMethod, params: unknown[]): Promise<unknown> {
-    switch (method as HostMethod | "listExtensions" | "setExtensionEnabled" | "getExtensionSettings" | "updateExtensionSettings" | "invokeExtension" | "extensionUiResponse" | "uninstallExtension" | "getCapabilityGrant" | "confirmCapabilityGrant") {      case "listProjects":
-        return this.listConfiguredProjects();
+    switch (method as HostMethod | "listExtensions" | "setExtensionEnabled" | "getExtensionSettings" | "updateExtensionSettings" | "invokeExtension" | "extensionUiResponse" | "uninstallExtension" | "getCapabilityGrant" | "confirmCapabilityGrant") {      case "listProjects": {
+        const projects = await this.listConfiguredProjects();
+        await Promise.all(projects.map(project => this.ensureTaskService(project.id, project.path).catch(error => {
+          console.warn(`[task-service] 项目 ${project.id} 连接恢复失败: ${error instanceof Error ? error.message : String(error)}`);
+        })));
+        return projects;
+      }
+      case "taskCollaboration":
+      case "getTaskWorkflow":
+      case "submitTaskWorkflow": {
+        const project = await this.configuredProject(params[0] as string);
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (!service) throw new Error("请先连接中央服务");
+        if (method === "taskCollaboration") return service.collaboration(params[1] as string, params[2] as Record<string, unknown> | undefined);
+        return method === "getTaskWorkflow" ? service.taskWorkflow(params[1] as string) : service.submitWorkflow(params[1] as string, params[2]);
+      }
+      case "listLocalTasks": {
+        const project = await this.configuredProject(params[0] as string);
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) {
+          const remote = await service.listTasks();
+          const local = new Map((await new TaskStore(project.path).list()).map(task => [task.id, task]));
+          return remote.map(task => ({ ...task, localSessionId: local.get(task.id)?.sessionId }));
+        }
+        await this.taskRunnerForProject(project.id, project.path).recover();
+        return new TaskStore(project.path).list();
+      }
+      case "projectContext": {
+        const project=await this.configuredProject(params[0] as string);
+        await this.ensureTaskService(project.id,project.path);const service=this.taskServiceClients.get(project.id);
+        if(!service)throw new Error('请先连接对应业务项目的中央服务');
+        const input=params[1] as {action?:string;name?:string;query?:string}|undefined;
+        const knowledge=new ProjectKnowledge(project.path);
+        if(input?.action==='search')return service.searchContext(input.query||'');
+        if(input?.action==='git-list')return service.gitSources();
+        if(input?.action==='publish')return service.publishContext(project.id,input.name||project.name,await knowledge.exportLocal());
+        if(input?.action==='sync'){const snapshots=await service.downloadContext();const requirements=await service.knowledgeSources();return knowledge.importShared(snapshots,requirements.items,requirements.warnings)}
+        return service.contextSources();
+      }
+      case "listAgentMembers": {
+        const project = await this.configuredProject(params[0] as string);
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (!service) throw new Error('请先连接此目录对应的中央服务，再加载团队成员');
+        return service.listAgentMembers();
+      }
+      case "listManagedAgents": {
+        const project = await this.configuredProject(params[0] as string);
+        if (params[1] === 'local') return new AgentRegistry(project.path).list();
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) return service.listAgents();
+        throw new Error('此工作目录尚未连接中央任务服务，请先保存团队访问链接，再查看中央 Agent');
+      }
+      case 'checkProjectKnowledge': case 'getProjectKnowledge': case 'searchProjectKnowledge': case 'importKnowledgeDocument': case 'buildProjectKnowledge': {
+        const project=await this.configuredProject(params[0] as string);
+        const knowledge=new ProjectKnowledge(project.path,join(this.runtimeRoot,'anydoc'));
+        if(method==='getProjectKnowledge')return knowledge.status();
+        if(method==='checkProjectKnowledge')return knowledge.check();
+        if(method==='searchProjectKnowledge')return knowledge.search(String(params[1]||'').slice(0,2000));
+        if(method==='importKnowledgeDocument')return knowledge.importDocument(String(params[1]||''),String(params[2]||''));
+        let sources:{items:Array<{id:string;title:string;text:string}>;warnings:string[]}={items:[],warnings:[]};
+        if(params[1]===true){await this.ensureTaskService(project.id,project.path);const service=this.taskServiceClients.get(project.id);if(!service)throw new Error('请先连接中央服务，或取消同步中央需求');sources=await service.knowledgeSources()}
+        return knowledge.build(sources.items,sources.warnings);
+      }
+      case "connectTaskService": {
+        const project = await this.configuredProject(params[0] as string);
+        const remoteProjectId = String(params[2] ?? "").trim();
+        const directory = projectPiAgentDir(project.path);
+        const config = await prepareTaskServiceConfig(directory, params[1] as string, remoteProjectId);
+        await saveTaskServiceConfig(directory, config);
+        const key = await taskServiceDirectoryKey(directory);
+        const previous = this.taskServiceDirectories.get(key);
+        await previous?.stop();
+        for (const [id, client] of this.taskServiceClients) if (client === previous) this.taskServiceClients.delete(id);
+        this.taskServiceDirectories.delete(key);
+        await this.ensureTaskService(project.id, project.path);
+        return;
+      }
+      case "getTaskServiceStatus": {
+        const project = await this.configuredProject(params[0] as string);
+        await this.ensureTaskService(project.id, project.path);
+        return this.taskServiceClients.get(project.id)?.snapshot() ?? { connected: false };
+      }
+      case "saveManagedAgent": {
+        const project = await this.configuredProject(params[0] as string);
+        const registry = new AgentRegistry(project.path);
+        if (params[2] === 'local') return registry.save(params[1] as import("@pipi/host-api").AgentConfig, project.id);
+        if (params[2] === 'pull') {
+          const input = params[1] as import("@pipi/host-api").AgentConfig;
+          const local = (await registry.list()).find(agent => agent.id === input.id);
+          if (!local?.registration || local.version !== input.version) throw new Error('本地 Agent 已更新，请刷新后重试');
+          await this.ensureTaskService(project.id, project.path);
+          const client = this.taskServiceClients.get(project.id);
+          if (!client) throw new Error('请先连接中央任务服务');
+          const central = await client.registeredDefinition(local);
+          return registry.save({ ...central, id: local.id, version: local.version, projectScopes: [project.id],
+            registration: { ...local.registration, version: central.version, syncedVersion: local.version + 1 } }, project.id);
+        }
+        if (params[2] === 'register') {
+          const draft = await registry.save(params[1] as import("@pipi/host-api").AgentConfig, project.id);
+          await this.ensureTaskService(project.id, project.path);
+          const client = this.taskServiceClients.get(project.id);
+          if (!client) throw new Error('已保存本地草稿。请先连接此目录对应的中央任务服务，再注册 Agent。');
+          const registration = await client.registerAgent(draft);
+          return registry.save({ ...draft, registration: { ...registration, syncedVersion: draft.version + 1 } }, project.id);
+        }
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) return service.saveAgent(params[1] as import("@pipi/host-api").AgentConfig, project.id);
+        return new AgentRegistry(project.path).save(params[1] as import("@pipi/host-api").AgentConfig, project.id);
+      }
+      case "createLocalTask": {
+        const project = await this.configuredProject(params[0] as string);
+        const input = params[1];
+        if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("invalid local task input");
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) return service.createTask(input as Record<string, unknown>);
+        return new TaskStore(project.path).create(input as Parameters<TaskStore["create"]>[0]);
+      }
+      case "startTask": {
+        const projectId = params[0] as string;
+        const project = await this.configuredProject(projectId);
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) return service.taskAction(params[1] as string, 'retry');
+        const runner = this.taskRunnerForProject(projectId, project.path);
+        const store = new TaskStore(project.path);
+        await store.claim(params[1] as string, `${process.pid}:${projectId}`);
+        return runner.run(params[1] as string);
+      }
+      case "cancelTask": {
+        const projectId = params[0] as string;
+        const project = await this.configuredProject(projectId);
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) return service.taskAction(params[1] as string, 'cancel');
+        const runner = this.taskRunnerForProject(projectId, project.path);
+        return runner.cancel(params[1] as string);
+      }
+      case "pauseTask": {
+        const project = await this.configuredProject(params[0] as string);
+        await this.ensureTaskService(project.id, project.path);
+        const service = this.taskServiceClients.get(project.id);
+        if (service) return service.taskAction(params[1] as string, 'pause');
+        return this.taskRunnerForProject(project.id, project.path).pause(params[1] as string);
+      }
       case "getProjectPaths":
         return [...(await this.loadProjectPaths())];
       case "setProjectPaths":
@@ -3132,6 +3344,177 @@ export class PiHostBackend implements HostBackend {
     }
     this.documentInjections.setPending(sessionId.trim(), injection, supported);
   }
+  private async ensureTaskService(projectId: string, projectPath: string): Promise<void> {
+    if (this.taskServiceClients.has(projectId) || this.closed) return;
+    const directory = projectPiAgentDir(projectPath);
+    const key = await taskServiceDirectoryKey(directory);
+    let config: TaskServiceConfig;
+    try { config = JSON.parse(await fs.readFile(join(directory, "task-service.json"), "utf8")); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+    if (this.taskServiceClients.has(projectId) || this.closed) return;
+    const existing = this.taskServiceDirectories.get(key);
+    if (existing) { this.taskServiceClients.set(projectId, existing); return; }
+    const client = new TaskServiceClient(config, directory, async (remote, signal) => {
+      const store = new TaskStore(projectPath);
+      let task = await store.get(remote.id);
+      if (!task) task = await store.create({ ...remote, projectId, status: "queued", agentSnapshot: { ...remote.agentSnapshot, projectScopes: [...remote.agentSnapshot.projectScopes, projectId] } });
+      else if (task.projectId !== projectId) task = await store.update(remote.id, { projectId, agentSnapshot: { ...remote.agentSnapshot, projectScopes: [...remote.agentSnapshot.projectScopes, projectId] } });
+      if (Number(remote.attempt ?? 0) > Number(task.attempt ?? 0)) {
+        task = await store.update(remote.id, { status: "queued", attempt: remote.attempt, error: undefined });
+      }
+      if (["completed", "failed", "cancelled", "paused"].includes(task.status)) return task as unknown as import("@pipi/host-api").Task;
+      const runner = this.taskRunnerForProject(projectId, projectPath);
+      const cancel = () => { void (signal.reason === "paused" ? runner.pause(remote.id) : runner.cancel(remote.id)).catch(() => undefined); };
+      signal.addEventListener("abort", cancel, { once: true });
+      try {
+        if (signal.aborted) return await (signal.reason === "paused" ? runner.pause(remote.id) : runner.cancel(remote.id)) as unknown as import("@pipi/host-api").Task;
+        const before=await captureTaskCode(projectPath);
+        await store.claim(remote.id, `${process.pid}:${projectId}`);
+        const result=await runner.run(remote.id);
+        const after=await captureTaskCode(projectPath);
+        const changed=before.verified && after.verified && (before.commit!==after.commit || before.trackedDiffHash!==after.trackedDiffHash || before.statusHash!==after.statusHash);
+        return await store.update(remote.id,{result:{...(typeof result.result==='object' && result.result ? result.result : {summary:result.result}),codeEvidence:{before,after,changedDuringAnalysis:changed}}}) as unknown as import("@pipi/host-api").Task;
+      } finally { signal.removeEventListener("abort", cancel); }
+    }, async task => {
+      const sessionId = task.sessionId ?? (await new TaskStore(projectPath).get(task.id))?.sessionId;
+      if (typeof sessionId !== 'string') return undefined;
+      await this.index();
+      const session = this.sessionById.get(sessionId);
+      if (!session || await taskServiceDirectoryKey(session.header.cwd) !== await taskServiceDirectoryKey(projectPath)) throw new Error("找不到当前项目的任务会话，无法完成中央归档");
+      return fs.readFile(session.path);
+    }, async task => {
+      const local = await new TaskStore(projectPath).get(task.id);
+      if (!local?.sessionId) return '正在准备分析会话';
+      await this.index();
+      const session = this.sessionById.get(local.sessionId as string);
+      if (!session || await taskServiceDirectoryKey(session.header.cwd) !== await taskServiceDirectoryKey(projectPath)) return undefined;
+      const text = await fs.readFile(session.path, 'utf8');
+      const lines = text.trim().split('\n').slice(-30);
+      for (const line of lines.reverse()) {
+        let message: any;
+        try { message = JSON.parse(line).message; } catch { continue; }
+        if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue;
+        const output = message.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('\n');
+        const calls = message.content.filter((part: any) => part.type === 'toolCall').map((part: any) => part.name);
+        return [output.slice(-2800), calls.length ? `正在调用：${calls.join('、')}` : '等待分析结果归档'].filter(Boolean).join('\n');
+      }
+      return '模型已启动，正在等待首条分析输出';
+    });
+    this.taskServiceClients.set(projectId, client);
+    this.taskServiceDirectories.set(key, client);
+    client.start();
+  }
+  private taskRunnerForProject(projectId: string, projectPath: string): TaskRunner<unknown> {
+    const existing = this.taskRunners.get(projectId);
+    if (existing) return existing;
+    const runner = new TaskRunner({
+      store: new TaskStore(projectPath),
+      execute: async (task, signal) => {
+        if (signal.aborted) throw new Error("task cancelled");
+        const title = typeof task.title === "string" && task.title.trim() ? task.title : "Agent task";
+        let agent = task.agentSnapshot as import("@pipi/host-api").AgentConfig | undefined ?? (task.assigneeAgentId
+          ? (await new AgentRegistry(projectPath).list()).find(item => item.id === task.assigneeAgentId)
+          : undefined);
+        if (task.assigneeAgentId && (!agent || agent.status !== "active" || (!agent.teamWide && !agent.projectScopes.includes(projectId)))) {
+          throw new Error("目标 Agent 不可用或无权访问此项目");
+        }
+        let contextWarning='';
+        let knowledge=agent?.knowledgeEnabled?await new ProjectKnowledge(projectPath).status():null;
+        if(agent?.sharedContextEnabled){
+          const service=this.taskServiceClients.get(projectId);if(!service)throw new Error('共享项目上下文需要中央服务连接');
+          const taskProjectId=typeof task.projectId==='string'?task.projectId:undefined;
+          if(!taskProjectId)throw new Error('中央任务缺少项目标识，无法同步共享 Context');
+          const snapshots=await service.downloadContext(taskProjectId),requirements=await service.knowledgeSources(taskProjectId);
+          knowledge=await new ProjectKnowledge(projectPath).importShared(snapshots,requirements.items,requirements.warnings);
+          if(knowledge.sources.length)agent={...agent,knowledgeEnabled:true};
+          else {
+            contextWarning='中央项目暂无可用知识片段。本轮继续读取本地工作区和任务内的项目级/系统级 Context 进行分析，并在结论中明确中央知识缺口；不得把缺失资料当成已确认事实。';
+            agent={...agent,knowledgeEnabled:false};
+          }
+        }
+        if(agent?.knowledgeEnabled){if(!knowledge?.sources.length)throw new Error('项目专属 Agent 尚无知识索引，请先在 Agent 管理中建立知识库');agent={...agent,knowledgeVersion:knowledge.version}}
+        const sessionId = typeof task.sessionId === "string" && task.sessionId.trim()
+          ? task.sessionId
+          : (await this.newSession(projectId, title)).id;
+        const input = task.input;
+        const taskPrompt = typeof input === "string"
+          ? input
+          : typeof input === "object" && input !== null && "prompt" in input && typeof (input as { prompt?: unknown }).prompt === "string"
+            ? (input as { prompt: string }).prompt
+            : typeof task.description === "string" ? task.description : title;
+        const prompt=[contextWarning,taskPrompt].filter(Boolean).join('\n\n');
+        await new TaskStore(projectPath).update(task.id, { sessionId });
+        if (agent) {
+          await new TaskStore(projectPath).update(task.id, { agentVersion: agent.version, agentSnapshot: agent });
+          if (agent.modelPolicy.provider && agent.modelPolicy.model) {
+            await this.setModel(sessionId, agent.modelPolicy.provider, agent.modelPolicy.model);
+          }
+          if (agent.modelPolicy.thinkingLevel) await this.setThinking(sessionId, agent.modelPolicy.thinkingLevel);
+        }
+        await this.loadQueue(sessionId);
+        const existingMessageIds = new Set(this.queue.listQueue(sessionId).map(item => item.id));
+        return new Promise((resolve, reject) => {
+          let summary = "";
+          const cleanup = () => {
+            unsubscribe();
+            signal.removeEventListener("abort", cancel);
+          };
+          const cancel = () => {
+            cleanup();
+            void this.abortSessionTurn(sessionId, { drain: false }).catch(() => undefined);
+            reject(new Error("task cancelled"));
+          };
+          const unsubscribe = this.subscribe(frame => {
+            if (frame.channel !== "stream" || frame.event.sessionId !== sessionId) return;
+            const event = frame.event;
+            if (event.type === "queue_update") {
+              const failed = event.queue.find(item => !existingMessageIds.has(item.id) && item.state === "failed");
+              if (failed) {
+                cleanup();
+                reject(new Error(failed.error || "任务消息派发失败"));
+                return;
+              }
+            }
+            if (event.type === "text") summary += event.delta;
+            if (event.type === "error") {
+              cleanup();
+              reject(new Error(event.content));
+            }
+            if (event.type === "status" && (event.status === "settled" || event.status === "stopped")) {
+              cleanup();
+              if (event.status === "stopped") reject(new Error("session stopped"));
+              else resolve({ sessionId, summary, ...(knowledge?{knowledgeEvidence:{contextVersions:knowledge.contextVersions,version:knowledge.version,builtAt:knowledge.builtAt,sources:knowledge.sources.length,warnings:knowledge.warnings,skipped:knowledge.skipped.length}}:{}) });
+            }
+          });
+          signal.addEventListener("abort", cancel, { once: true });
+          if (signal.aborted) { cancel(); return; }
+          const message = task.sessionId ? `继续完成以下任务，先检查此前已完成的步骤，避免重复操作。\n${prompt}` : prompt;
+          void this.enqueueMessage(sessionId, message).catch(error => {
+            cleanup();
+            reject(error);
+          });
+        });
+      },
+      onEvent: event => {
+        const kind = event.status === "queued" ? "created" : event.status === "running" ? "started" : event.status;
+        const taskEvent: HostTaskEvent = {
+          id: `${event.taskId}:${event.status}:${event.at}`,
+          taskId: event.taskId,
+          kind: kind as HostTaskEvent["kind"],
+          status: event.status as HostTaskEvent["status"],
+          ...(event.error ? { message: event.error } : {}),
+          createdAt: event.at,
+        };
+        emitFrame(this.listeners, {
+          protocolVersion: PIPI_HOST_PROTOCOL_VERSION,
+          channel: "task",
+          event: { projectId, event: taskEvent },
+        });
+      },
+    });
+    this.taskRunners.set(projectId, runner);
+    return runner;
+  }
   /** Configured display path: project identity, settings keys, and returned `path`. */
   private async configuredProject(projectId: string): Promise<Project> {
     const projects = (await this.handle("listProjects", [])) as Project[];
@@ -3300,13 +3683,14 @@ export class PiHostBackend implements HostBackend {
     this.isolatedHomes.set(home.realProjectRoot, home);
     this.isolatedHomes.set(home.displayPath, home);
   }
-  private isolatedProjectPaths(cwd: string): { agentDir?: string; sessionsRoot?: string } {
+  private isolatedProjectPaths(cwd: string): { agentDir?: string; sessionsRoot?: string; sharedAgentDir?: string } {
     if (this.profileMode !== "isolated") return {};
     const home = this.lookupIsolatedHome(cwd);
     if (!home) return {};
     return {
       agentDir: home.agentDir,
       sessionsRoot: home.sessionsDir,
+      sharedAgentDir: process.platform === "win32" ? this.agentDir : undefined,
     };
   }
   private verifiedProjectRoot(displayOrCwd: string): string {
@@ -3569,6 +3953,7 @@ export class PiHostBackend implements HostBackend {
       : undefined;
     const spawnCwd = isolated?.realProjectRoot ?? found.header.cwd;
     const registeredExtensions = await this.registeredExtensionsForSpawn(spawnCwd);
+    const managedTask = (await new TaskStore(spawnCwd).list()).find(task => task.sessionId === id && task.agentSnapshot);
     const output = assemblePiSpawn({
       sessionPath: found.path,
       sessionId: id,
@@ -3576,7 +3961,7 @@ export class PiHostBackend implements HostBackend {
       runtimeRoot: this.runtimeRoot,
       ...this.isolatedProjectPaths(found.header.cwd),
       resourceMode: this.resourceMode,
-      features: this.features,
+      features: managedTask ? { ...this.features, bossReadOnly: false, philosophy: false, subagent: false } : this.features,
       paths: resolveSpawnPaths(this.refreshRuntimeTree(), {
         managedNodeModulesRoot: this.managedNodeModulesRoot,
       }),
@@ -3594,6 +3979,13 @@ export class PiHostBackend implements HostBackend {
       registeredExtensions,
       internalEnv: await this.mediaCompatFallbackEnv(),
     });
+    if (managedTask) {
+      const profile = managedTask.agentSnapshot as import("@pipi/host-api").AgentConfig;
+      const policyPath = join(projectPiAgentDir(spawnCwd), `task-policy-${id}.mjs`);
+      const policy = managedTaskPolicySource(profile, managedTask.id, projectPiAgentDir(spawnCwd), Boolean(managedTask.workflowId));
+      await fs.writeFile(policyPath, policy, { mode: 0o600 });
+      output.args.push("-e", policyPath);
+    }
     this.extensions.mountSession(
       id,
       registeredExtensions.filter((pkg) => pkg.enabled && pkg.extensionPath).map((pkg) => pkg.id),
@@ -4504,7 +4896,7 @@ export class PiHostBackend implements HostBackend {
           JSON.stringify(settings, null, 2) + "\n",
           "utf8",
         );
-        await fs.rename(tmp, target);
+        await renameWithRetry(tmp, target);
       });
     this.settingsWrite = write;
     await write;
@@ -4688,7 +5080,7 @@ export class PiHostBackend implements HostBackend {
     await fs.mkdir(dirname(target), { recursive: true });
     const tmp = `${target}.tmp-${process.pid}-${Date.now()}-${crypto.randomUUID()}`;
     await fs.writeFile(tmp, JSON.stringify(value, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
-    await fs.rename(tmp, target);
+    await renameWithRetry(tmp, target);
   }
   private async loadAndMaterializeSubagentModels(waitForCatalog = false): Promise<Record<string, SubagentModelSetting[]>> {
     const value = await this.loadSubagentModels(waitForCatalog);
@@ -5361,7 +5753,7 @@ export class PiHostBackend implements HostBackend {
     await fs.mkdir(dirname(target), { recursive: true });
     const tmp = `${target}.tmp-${process.pid}-${Date.now()}-${crypto.randomUUID()}`;
     await fs.writeFile(tmp, JSON.stringify(payload, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
-    await fs.rename(tmp, target);
+    await renameWithRetry(tmp, target);
   }
   private async saveVisionModel(value: unknown): Promise<string | null> {
     const ref = this.checkedVisionModelRef(value);
@@ -5741,7 +6133,7 @@ export class PiHostBackend implements HostBackend {
       "google-gemini-cli",
       "github-copilot",
       "amazon-bedrock",
-      "azure-openai-responses",
+      "azure",
       "openai-codex",
       "xai",
       "groq",
@@ -6779,7 +7171,7 @@ export class PiHostBackend implements HostBackend {
       await fs.mkdir(dirname(target), { recursive: true });
       const tmp = `${target}.tmp-${process.pid}`;
       await fs.writeFile(tmp, snapshot, { encoding: "utf8", mode: 0o600 });
-      await fs.rename(tmp, target);
+      await renameWithRetry(tmp, target);
     }).catch(error => console.warn(`[pipi-agents] unable to persist durable logs: ${error?.message ?? error}`));
   }
   private persistAgents(): void {
@@ -6806,7 +7198,7 @@ export class PiHostBackend implements HostBackend {
           await fs.mkdir(dirname(target), { recursive: true });
           const tmp = `${target}.tmp-${process.pid}`;
           await fs.writeFile(tmp, snapshot, { encoding: "utf8", mode: 0o600 });
-          await fs.rename(tmp, target);
+          await renameWithRetry(tmp, target);
         }
       } finally {
         this.agentsPersistInflight = false;

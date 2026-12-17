@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: operator
-description: Computer-use desktop worker. Performs macOS desktop operations and returns a closed JSON verdict; does not edit code files.
+description: 桌面操作执行员，返回结构化结果，不修改代码文件。
 mode: read-only
 capabilities:
   filesystem: read-only

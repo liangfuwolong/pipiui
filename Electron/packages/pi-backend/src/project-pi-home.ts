@@ -229,6 +229,9 @@ async function copyRegularFileIfMissing(sourceDir: string | undefined, destDir: 
  * A seed that is itself a symlink is left untouched.
  */
 function linkSharedCredential(sourceDir: string | undefined, destDir: string, name: string): void {
+  // Bundled Windows Pi receives the canonical directory explicitly; no copying
+  // or hardlinks (which would diverge after an atomic credential replacement).
+  if (process.platform === "win32") return;
   if (!sourceDir) return;
   const source = resolve(sourceDir, name);
   const dest = resolve(destDir, name);
@@ -642,6 +645,7 @@ async function installProjectCanonicalLink(
   project: ProjectModelsSource,
   canonicalPath: string,
 ): Promise<void> {
+  if (process.platform === "win32") return;
   if (project.kind === "regular" || project.kind === "missing") {
     await exclusiveSymlink(canonicalPath, project.path);
     project.linked = true;

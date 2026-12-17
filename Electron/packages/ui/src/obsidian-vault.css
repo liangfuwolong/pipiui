@@ -1,0 +1,16 @@
+.obsidian-vault{background:var(--surface,#fff);border:1px solid var(--border,#dce0e5);border-radius:14px;padding:20px}
+.obsidian-vault>header,.obsidian-vault article>header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.obsidian-vault>header h2{margin:0 0 8px}.obsidian-vault>header p{margin:0 0 20px;max-width:850px;line-height:1.55}
+.obsidian-vault>header>div:last-child,.obsidian-vault-actions{display:flex;gap:8px;flex-wrap:wrap}
+.obsidian-vault-layout{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:16px;min-height:520px}
+.obsidian-vault-layout aside{border:1px solid var(--border,#dce0e5);border-radius:10px;padding:12px;max-height:68vh;overflow:auto}
+.obsidian-vault-layout aside input{width:100%;box-sizing:border-box;margin-top:6px}
+.obsidian-vault-layout aside p{font-size:12px;color:var(--text-muted,#667085)}
+.obsidian-vault-layout aside ul{list-style:none;padding:0;margin:0}.obsidian-vault-layout aside li button{display:flex;justify-content:space-between;gap:8px;width:100%;text-align:left;overflow-wrap:anywhere;border:0;border-radius:7px;background:transparent;padding:9px;cursor:pointer}
+.obsidian-vault-layout aside li button[aria-current=page]{background:var(--accent-muted,#e8efff);font-weight:700}
+.obsidian-vault-layout aside small,.obsidian-vault-layout article small{color:var(--text-muted,#667085)}
+.obsidian-vault-layout article{border:1px solid var(--border,#dce0e5);border-radius:10px;padding:20px;min-width:0;overflow:auto;max-height:68vh}
+.obsidian-vault-layout article h3{margin:0 0 6px}.obsidian-vault-layout article textarea{width:100%;box-sizing:border-box;min-height:380px;font:14px/1.6 ui-monospace,Consolas,monospace;resize:vertical;margin:14px 0}
+.knowledge-backup{margin:16px 0;padding:16px;border:1px solid var(--border,#dce0e5);border-radius:10px;background:#f8fbf9}.knowledge-backup h3{margin:0 0 6px}.knowledge-backup p{margin:0 0 10px}.knowledge-backup table{width:100%;border-collapse:collapse}.knowledge-backup th,.knowledge-backup td{padding:9px;border-bottom:1px solid #dce0e5;text-align:left}
+.obsidian-vault-layout article nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0}.obsidian-vault-layout article nav button{border-radius:999px}
+@media(max-width:760px){.obsidian-vault-layout{grid-template-columns:1fr}.obsidian-vault-layout aside{max-height:240px}.obsidian-vault>header{flex-direction:column}}

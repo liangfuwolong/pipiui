@@ -41,7 +41,7 @@ export async function materializePackagedDarwinCuaDriverSlice(targetDir, source,
 export function extractArchive(archivePath, staging, archiveName = basename(archivePath)) {
   if (archiveName.endsWith('.zip')) {
     if (process.platform === 'win32') {
-      const extract = spawnSync('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${archivePath.replaceAll("'", "''")}' -DestinationPath '${staging.replaceAll("'", "''")}' -Force`], { stdio: 'inherit' })
+      const extract = spawnSync('tar.exe', ['-xf', archivePath, '-C', staging], { stdio: 'inherit' })
       if (extract.status !== 0) throw new Error(`failed to extract ${archiveName}`)
       return
     }

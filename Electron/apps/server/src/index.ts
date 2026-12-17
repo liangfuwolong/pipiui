@@ -16,6 +16,7 @@ import {
   type HostEvent,
   type HostMethod,
   type HostWireFrame,
+  TaskMessageDeduper,
   type Unsubscribe,
 } from "@pipi/host-api";
 import {
@@ -72,6 +73,12 @@ export type WsHostServerOptions = {
   browserBackend?: (backend: HostBackend) => HostBackend;
   browserProvider?: BrowserProvider;
   terminalMode?: TerminalMode;
+  /** Optional interop handler for Dify/Relay task envelopes. */
+  taskEnvelopeHandler?: (envelope: import("@pipi/host-api").TaskEnvelope) => Promise<import("@pipi/host-api").TaskEnvelope | void>;
+  /** Optional management-console task query override. */
+  taskListHandler?: (projectId?: string) => Promise<unknown>;
+  /** Optional management-console outbox status provider. */
+  taskOutboxStatusHandler?: () => Promise<unknown>;
   staticDir?: string;
   host?: string;
   port?: number;
@@ -335,6 +342,7 @@ export function createWsHostServer(
   });
 
   const connections = new Map<WebSocket, Connection>();
+  const taskMessageDeduper = new TaskMessageDeduper();
   /** Backend drains still in flight; close() awaits them so no backend write
    * (agent logs, session JSONL) outlives the server teardown. */
   const backendClosings = new Set<Promise<void>>();
@@ -372,6 +380,98 @@ export function createWsHostServer(
   };
 
   app.get(["/health", "/healthz"], (_req, res) => res.status(200).type("text/plain").send("ok"));
+  app.get("/api/task-outbox", requirePairing, async (_req, res) => {
+    try {
+      if (!options.taskOutboxStatusHandler) { res.json({ pending: 0, retryable: 0, terminalFailures: 0 }); return; }
+      res.json(await options.taskOutboxStatusHandler());
+    } catch (error) { res.status(502).json({ error: error instanceof Error ? error.message : String(error) }); }
+  });
+  app.get("/api/tasks", requirePairing, async (req, res) => {
+    try {
+      if (options.taskListHandler) { res.json(await options.taskListHandler(typeof req.query.projectId === "string" ? req.query.projectId : undefined)); return; }
+      const backend = createBackend();
+      try {
+        const projectId = typeof req.query.projectId === "string" ? req.query.projectId : undefined;
+        if (!projectId) { res.json(await backend.handle("listProjects", [])); return; }
+        res.json(await backend.handle("listLocalTasks", [projectId]));
+      } finally { await backend.close?.(); }
+    } catch (error) { res.status(502).json({ error: error instanceof Error ? error.message : String(error) }); }
+  });
+  app.post("/api/task-envelope", requirePairing, express.json({ limit: "256kb", strict: true }), async (req, res) => {
+    const envelope = req.body as import("@pipi/host-api").TaskEnvelope;
+    if (!isRecord(envelope) || typeof envelope.messageId !== "string" || typeof envelope.taskId !== "string" || typeof envelope.source !== "string" || typeof envelope.target !== "string" || typeof envelope.type !== "string" || typeof envelope.attempt !== "number" || typeof envelope.timestamp !== "number" || envelope.payload === undefined) {
+      res.status(400).json({ error: "invalid task envelope" });
+      return;
+    }
+    if (!taskMessageDeduper.accept(envelope.messageId)) {
+      res.status(200).json({ accepted: true, duplicate: true, messageId: envelope.messageId });
+      return;
+    }
+    const handler = options.taskEnvelopeHandler ?? (async (message: import("@pipi/host-api").TaskEnvelope) => {
+      if (message.type !== "task.create") throw new Error("default handler only accepts task.create");
+      if (!isRecord(message.payload) || typeof message.payload.projectId !== "string" || typeof message.payload.title !== "string") throw new Error("task.create requires projectId and title");
+      const backend = createBackend();
+      try {
+        const task = await backend.handle("createLocalTask", [message.payload.projectId, {
+          id: message.taskId,
+          title: message.payload.title,
+          description: typeof message.payload.description === "string" ? message.payload.description : "",
+          creator: message.source,
+          projectId: message.payload.projectId,
+          status: "queued",
+          priority: message.payload.priority === "high" || message.payload.priority === "urgent" ? message.payload.priority : "normal",
+          input: message.payload.input ?? {},
+          artifacts: [],
+        }]);
+        await backend.close?.();
+        const safeTask = JSON.parse(JSON.stringify(task)) as import("@pipi/host-api").JsonValue;
+        return { ...message, payload: { ...(message.payload as import("@pipi/host-api").JsonObject), task: safeTask } };
+      } catch (error) {
+        await backend.close?.();
+        throw error;
+      }
+    });
+    try {
+      const result = await handler(envelope);
+      const delivered = result ?? envelope;
+      const statusByType: Record<string, import("@pipi/host-api").TaskEvent["status"]> = {
+        "task.create": "queued",
+        "task.claim": "assigned",
+        "task.progress": "running",
+        "task.result": "completed",
+        "task.cancel": "cancelled",
+        "task.forward": "queued",
+      };
+      const kindByType: Record<string, import("@pipi/host-api").TaskEvent["kind"]> = {
+        "task.create": "created",
+        "task.claim": "claimed",
+        "task.progress": "progress",
+        "task.result": "completed",
+        "task.cancel": "cancelled",
+        "task.forward": "subtask",
+      };
+      const deliveredPayload = JSON.parse(JSON.stringify(delivered.payload)) as import("@pipi/host-api").JsonValue;
+      const projectId = isRecord(deliveredPayload) && typeof deliveredPayload.projectId === "string" ? deliveredPayload.projectId : "interop";
+      const taskEvent: import("@pipi/host-api").TaskEvent = {
+        id: delivered.messageId,
+        taskId: delivered.taskId,
+        kind: kindByType[delivered.type] ?? "progress",
+        status: statusByType[delivered.type],
+        data: deliveredPayload,
+        createdAt: delivered.timestamp,
+      };
+      const eventFrame: HostWireFrame = {
+        type: "event",
+        protocolVersion: PIPI_HOST_PROTOCOL_VERSION,
+        channel: "task",
+        event: { projectId, event: taskEvent },
+      };
+      for (const socket of connections.keys()) safeSend(socket, eventFrame);
+      res.status(202).json({ accepted: true, envelope: delivered });
+    } catch (error) {
+      res.status(502).json({ error: error instanceof Error ? error.message : String(error) });
+    }
+  });
   app.get("/pair/:pairID", (req, res) => {
     if (!pairing || !RELAY_PAIR_ID.test(req.params.pairID)) {
       res.status(404).json({ error: "not found" });

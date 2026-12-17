@@ -159,6 +159,17 @@ describe("provider auth via pi ModelRuntime bridge", () => {
     expect(models.map(model => `${model.provider}/${model.id}`)).toContain("my-proxy/gpt-4o-mini");
   });
 
+  it("reserves the official azure provider ID but not the retired provider ID", async () => {
+    root = await tempAgent();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    const backend = createPiHostBackend({ agentDir: root, authRuntime: fakeAuthRuntime() });
+    const input = { baseUrl: "https://proxy.example/v1", apiKey: "sk-literal", modelId: "example" };
+    expect(await backend.handle("addOpenAICompatibleProvider", [{ ...input, name: "Azure" }]))
+      .toMatchObject({ providerId: "custom-azure" });
+    expect(await backend.handle("addOpenAICompatibleProvider", [{ ...input, name: "azure-openai-responses" }]))
+      .toMatchObject({ providerId: "azure-openai-responses" });
+  });
+
   it("persists probed context_length as contextWindow", async () => {
     root = await tempAgent();
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {

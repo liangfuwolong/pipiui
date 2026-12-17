@@ -1,0 +1,14 @@
+.control-shell .pipeline-track-expanded .pipeline-node{display:flex;flex-direction:column;min-width:0}
+.control-shell .pipeline-track-expanded .pipeline-node > button:first-child{height:auto;min-height:135px;flex:1}
+.control-shell .pipeline-track-expanded .pipeline-node > button.pipeline-assign-button{display:block;flex:none;height:30px;min-height:30px;width:100%;margin-top:5px;padding:5px 8px;border:1px solid #9fb7a5;border-radius:4px;background:#fff;color:#2d6543;font-size:12px;font-weight:600;text-align:center;box-shadow:none}
+.pipeline-assignee{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;color:#315c42;font-size:11px}
+.workflow-assignment-overlay{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#1c2e2480;padding:16px}
+.control-shell .workflow-owners .workflow-assignment-overlay form{display:grid;gap:12px;width:min(560px,100%);max-height:min(90vh,800px);overflow:auto;margin:0;padding:24px;background:#fff;border-radius:9px;box-shadow:0 16px 50px #15251b30}
+.workflow-assignment-overlay header,.workflow-assignment-overlay footer{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.workflow-assignment-overlay h3{margin:0;font-size:20px}
+.workflow-assignment-overlay header p{margin-top:6px}
+.workflow-assignment-overlay label{display:grid;gap:5px;max-width:none}
+.workflow-assignment-overlay label.assignment-current{padding:10px;background:#eaf3ed;border:1px solid #9fbaa8;border-radius:6px;font-weight:600}
+.workflow-assignment-overlay select{width:100%}
+.workflow-assignment-overlay footer{justify-content:flex-end}
+.workflow-assignment-overlay footer button:first-child{background:#326647;color:#fff}

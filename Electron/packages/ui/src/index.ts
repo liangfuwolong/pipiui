@@ -36,6 +36,10 @@ export type {
   MessageQueueProps
 } from './MessageQueue'
 export { useSessionQueue } from './useSessionQueue'
+export { TaskCenter } from './TaskCenter'
+export type { TaskCenterProps } from './TaskCenter'
+export { AdminConsole } from './AdminConsole'
+export type { AdminConsoleProps } from './AdminConsole'
 export type { UseSessionQueueResult } from './useSessionQueue'
 export { WaitingPlaceholder, formatElapsed, waitingCopy } from './WaitingPlaceholder'
 export type { WaitingPhase, WaitingPlaceholderProps } from './WaitingPlaceholder'

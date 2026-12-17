@@ -58,6 +58,35 @@ describe("vendored pi-goal package", () => {
   });
 });
 
+describe("goal lifecycle custom turn", () => {
+  it("keeps goal context without treating triggerTurn custom text as an input boundary", async () => {
+    const { registerGoalLifecycle } = await import("./src/lifecycle.ts");
+    const handlers = new Map<string, (...args: any[]) => any>();
+    const calls: string[] = [];
+    const runtime = {
+      activeGoal: { id: "goal-1", text: "Keep working", status: "active" },
+      guardAbortGoalId: undefined,
+      goalRecovery: undefined,
+      clearAgentRun() { calls.push("clearAgentRun"); },
+      consumeOwnedGoalPrompt() { calls.push("consumeOwnedGoalPrompt"); return undefined; },
+      markContinuationStarted() { calls.push("markContinuationStarted"); return undefined; },
+      hasOwnedPromptBoundary() { calls.push("hasOwnedPromptBoundary"); return false; },
+      hasActiveBudgetWrapUp() { return false; },
+      hasActiveGoalRecovery() { return false; },
+      consumeQueuedNonGoalInput() { calls.push("consumeQueuedNonGoalInput"); return undefined; },
+      supersedeOwnedInputCollision() { calls.push("supersedeOwnedInputCollision"); },
+      clearGoalWait() { calls.push("clearGoalWait"); },
+      beginAgentRun(id: string, origin: string) { calls.push(`beginAgentRun:${id}:${origin}`); },
+      toolPolicy: { toolsAvailable() { return true; } },
+    };
+    registerGoalLifecycle({ on(name: string, handler: (...args: any[]) => any) { handlers.set(name, handler); } } as never, runtime as never, {} as never);
+    const result = handlers.get("before_agent_start")?.({ messageType: "custom", prompt: "owned goal marker text", systemPrompt: "base" }, {});
+    assert.match(result.systemPrompt, /base/);
+    assert.match(result.systemPrompt, /goal-1|goal/i);
+    assert.deepEqual(calls, ["clearAgentRun", "beginAgentRun:goal-1:manual"]);
+  });
+});
+
 describe("goal feature wiring", () => {
   it("defaults ON and mounts like plan", async () => {
     const featuresUrl = new URL(

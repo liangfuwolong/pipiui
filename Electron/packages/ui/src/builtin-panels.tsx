@@ -4,6 +4,8 @@ import { DocumentPanel } from './DocumentPanel'
 import { PlanPanel } from './PlanPanel'
 import { SubagentPanel } from './SubagentPanel'
 import { TerminalPanel } from './TerminalPanel'
+import { TaskCenter } from './TaskCenter'
+import { AdminConsole } from './AdminConsole'
 import { registerPanel } from './ui-registries'
 import personGroupIcon from './sf-icons/person-2.png'
 import globeIcon from './sf-icons/globe.png'
@@ -34,6 +36,32 @@ registerPanel(BUILTIN_EXTENSION_ID, {
         onAgentStarted={ctx.onSubagentStarted}
         onManualStatusCheck={ctx.onManualSubagentStatusCheck}
       />
+    </div>
+  ),
+})
+
+registerPanel(BUILTIN_EXTENSION_ID, {
+  id: 'Admin',
+  icon: { src: checklistIcon, ratio: 17 / 13 },
+  railUnavailable: ctx => !ctx.host.listLocalTasks ? '当前连接未提供管理任务能力' : undefined,
+  render: ctx => (
+    <div className="tool-page" hidden={!ctx.active}>
+      {ctx.projectId
+        ? <AdminConsole host={ctx.host} project={{ id: ctx.projectId, name: '本地项目', path: ctx.projectPath ?? '' }} />
+        : <div className="empty-panel"><b>管理控制台不可用</b><p>当前连接未提供项目上下文。</p></div>}
+    </div>
+  ),
+})
+
+registerPanel(BUILTIN_EXTENSION_ID, {
+  id: 'Tasks',
+  icon: { src: checklistIcon, ratio: 17 / 13 },
+  railUnavailable: ctx => !ctx.host.listLocalTasks ? '当前连接未提供本地任务能力' : undefined,
+  render: ctx => (
+    <div className="tool-page" hidden={!ctx.active}>
+      {ctx.projectId && ctx.host.listLocalTasks
+        ? <TaskCenter onOpenSession={ctx.onOpenSession} host={ctx.host} project={{ id: ctx.projectId, name: '本地项目', path: ctx.projectPath ?? '' }} />
+        : <div className="empty-panel"><b>任务不可用</b><p>当前连接未提供本地任务能力。</p></div>}
     </div>
   ),
 })

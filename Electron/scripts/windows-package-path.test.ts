@@ -79,7 +79,7 @@ describe('Windows package and CI path', () => {
       })
       rmSync(join(runtime, 'pi', 'lib', 'node_modules', 'pipiui-electron-workspace'), { recursive: true })
 
-      symlinkSync(electronRoot, join(runtime, 'pi', 'lib', 'node_modules', 'pipiui-electron-workspace'))
+      symlinkSync(electronRoot, join(runtime, 'pi', 'lib', 'node_modules', 'pipiui-electron-workspace'), process.platform === 'win32' ? 'junction' : 'dir')
       expect(await inspectEmbeddedRuntimeTree(runtime, 1024)).toMatchObject({
         ok: false,
         reason: expect.stringContaining('Electron source workspace')
@@ -121,7 +121,8 @@ describe('Windows package and CI path', () => {
     const props = readFileSync(resolve(import.meta.dirname, '../Directory.Build.props'), 'utf8')
     expect(props).toContain('<SpectreMitigation>false</SpectreMitigation>')
     expect(props).not.toContain('LibraryPath')
-    expect(windowsNativeRebuildEnv('win32', '/repo/Electron').ForceImportBeforeCppTargets).toBe(join('/repo/Electron', 'Directory.Build.props'))
+    expect(windowsNativeRebuildEnv('win32', '/repo/Electron', {}).ForceImportBeforeCppTargets).toBe(join('/repo/Electron', 'Directory.Build.props'))
+    expect(windowsNativeRebuildEnv('win32', '/repo/Electron', {}).ForceImportBeforeCppProps).toBe(join('/repo/Electron', 'Directory.Build.props'))
     expect(windowsNativeRebuildEnv('darwin', '/repo/Electron')).toEqual({})
     expect(windowsMsvcEnv('darwin')).toEqual({})
     const isolated = mkdtempSync(join(tmpdir(), 'pipiui-delayimp-'))

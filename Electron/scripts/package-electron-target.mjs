@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertEmbeddedRuntimeTree, assertFreshWindowsInstallerBudget } from './runtime-package-contract.mjs'
+import { prepareWindowsSharedProfile } from './windows-shared-profile.mjs'
 
 const electronRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -52,6 +53,8 @@ export function unsignedBuilderArgs(platform, env = process.env) {
 export function windowsNativeRebuildEnv(platform, root = electronRoot, env = process.env) {
   if (platform !== 'win32') return {}
   return {
+    // Disable Spectre before Cpp.props computes the CRT library directories.
+    ForceImportBeforeCppProps: env.ForceImportBeforeCppProps || join(root, 'Directory.Build.props'),
     ForceImportBeforeCppTargets: env.ForceImportBeforeCppTargets || join(root, 'Directory.Build.props')
   }
 }
@@ -156,6 +159,7 @@ async function main() {
     '--check'
   ], { env: releaseEnv })
   const embeddedRuntime = join(electronRoot, '.embedded-runtimes', key)
+  if (options.platform === 'win32') await prepareWindowsSharedProfile(join(embeddedRuntime, 'pi', 'lib', 'node_modules'))
   const runtimeContract = await assertEmbeddedRuntimeTree(embeddedRuntime)
   console.log(`Packaging with persistent embedded runtime ${key} (${runtimeContract.files} files, ${runtimeContract.bytes} bytes)`)
   Object.assign(releaseEnv, windowsMsvcEnv(options.platform, releaseEnv))

@@ -289,6 +289,14 @@ body{overscroll-behavior:none}
 /* Browser build boot state: never substitute demo data when the real Pi host is unavailable. */
 .browser-host-state { min-height: 100vh; display: grid; place-items: center; padding: 24px; color: var(--text-primary, #202124); background: var(--bg-primary, #fff); }
 .browser-host-error { position: relative; width: min(520px, 100%); padding: 24px; border: 1px solid var(--border, #d7d9df); border-radius: 14px; background: var(--panel-bg, #fff); }
+
+/* 统一业务提示：错误、成功和下一步说明必须在深色界面中清晰可见。 */
+p[role="alert"] { display:flex; align-items:flex-start; gap:10px; margin:10px 0; padding:11px 13px; border:1px solid color-mix(in srgb,var(--danger) 55%,var(--border)); border-radius:9px; color:#ffd7d7; background:color-mix(in srgb,var(--danger) 18%,var(--surface-raised)); font-weight:600; line-height:1.5; }
+p[role="alert"]::before { content:'⚠'; flex:none; color:#ff6b6b; font-size:16px; }
+p[role="alert"] button { margin-left:auto; flex:none; color:#ffd7d7; border:1px solid color-mix(in srgb,var(--danger) 45%,transparent); border-radius:6px; padding:3px 8px; }
+p[role="status"], .ui-notice { display:flex; align-items:center; gap:9px; margin:10px 0; padding:10px 13px; border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border)); border-radius:9px; color:var(--text-strong); background:color-mix(in srgb,var(--accent) 12%,var(--surface-raised)); }
+.ui-notice-info::before { content:'ⓘ'; color:var(--accent); font-size:16px; }
+.ui-next-step { margin:12px 0; padding:11px 13px; border-left:3px solid var(--accent); border-radius:6px; color:var(--text-strong); background:color-mix(in srgb,var(--accent) 8%,var(--surface-raised)); line-height:1.6; }
 .browser-host-error > button[aria-label="关闭错误"] { position: absolute; top: 10px; right: 12px; border: 0; background: transparent; font-size: 24px; cursor: pointer; }
 .browser-host-hint { color: var(--text-secondary, #5f6368); font-size: 13px; }
 .remote-browser-shell { min-height: 100vh; display: flex; flex-direction: column; }

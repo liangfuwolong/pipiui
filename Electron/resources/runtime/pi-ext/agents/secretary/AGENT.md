@@ -1,7 +1,7 @@
 ---
 schema: 1
 name: secretary
-description: Boss closeout secretary. Reconciles agent outcomes, worktrees, branches, verification, temporary artifacts, and the existing Boss ledger without creating another worktree.
+description: 汇总任务成果、工作区、分支、验证结果和临时产物。
 model: xai/grok-4.5:high
 mode: worker
 capabilities:

@@ -81,6 +81,24 @@ test("awaited before_agent_start recall injects bounded advisory context without
   assert.equal(injected.systemPrompt, undefined);
 });
 
+test("custom triggerTurn messages never initiate automatic recall", async () => {
+  let queries = 0;
+  const pi = fakePi();
+  await installMemoryBrokerExtension(pi.api as any, {
+    retrievalPort: { query: async () => { queries += 1; return [candidate]; } },
+  }, {
+    PIPIUI_MEMORY_BROKER_MODE: "main",
+    PIPIUI_MEMORY_PROJECT_ROOT: "/project",
+    PIPIUI_MEMORY_CHAT_SESSION_ID: "custom-run",
+  });
+  const before = pi.handlers.get("before_agent_start")?.[0];
+  assert.ok(before);
+  assert.equal(await before({ messageType: "custom", prompt: "plan using project conventions", systemPrompt: "system" }, {}), undefined);
+  assert.equal(queries, 0);
+  assert.ok(await before({ messageType: "user", prompt: "plan using project conventions", systemPrompt: "system" }, {}));
+  assert.equal(queries, 1);
+});
+
 test("ineligible and repeated automatic turns inject nothing, but memory_query stays explicit", async () => {
   let queries = 0;
   const pi = fakePi();

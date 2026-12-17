@@ -164,6 +164,7 @@ export type PanelRenderContext = {
   projectId?: string
   projectPath?: string
   openedDocumentPath?: string | null
+  onOpenSession?: (id: string) => void
   onOpenDocument: (path: string) => void
   workspaceFullscreen?: boolean
   onToggleWorkspaceFullscreen?: () => void

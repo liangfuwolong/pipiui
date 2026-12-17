@@ -23,6 +23,7 @@ import { EMBEDDED_NODE_VERSION, resolveRuntimeAssets, UPDATE_CENTER_RUNTIME_PACK
 import { createUpdateCenterService, UPDATE_CENTER_FRAMEWORK_VERSIONS, withUpdateCenter, type UpdateCatalogItem } from './update-center.js'
 import { withOpenDocumentExternally } from './external-document.js'
 import { withOpenExternal } from './external-url.js'
+import { installTaskNotifications } from './task-notifications.js'
 import { createElectronComputerUsePermissionHost, withComputerUsePermissions } from './computer-use-permissions.js'
 import { createPtyTerminalBackend, TerminalSessionHost } from './terminal-host.js'
 import {
@@ -38,7 +39,7 @@ export interface IpcMainLike {
   handle(
     channel: string,
     listener: (
-      event: { sender: { send(channel: string, frame: HostWireFrame): void } },
+      event: { sender: { send(channel: string, frame: HostWireFrame): void; isDestroyed?(): boolean } },
       request: HostRequest
     ) => Promise<HostResponse>
   ): void
@@ -50,10 +51,23 @@ export function registerPipiHostIpc(
   backend: HostBackend,
   channel = PIPI_HOST_IPC_CHANNEL
 ): void {
-  const renderers = new Set<{ send(channel: string, frame: HostWireFrame): void }>()
+  const renderers = new Set<{ send(channel: string, frame: HostWireFrame): void; isDestroyed?(): boolean }>()
   backend.subscribe((frame) => {
     if (process.env.PIPIUI_STREAM_DEBUG) console.log(`[stream-debug] ipc-send ch=${(frame as { channel?: string }).channel} t=${Date.now()}`)
-    for (const renderer of renderers) renderer.send(channel, { type: 'event', ...frame })
+    for (const renderer of renderers) {
+      if (renderer.isDestroyed?.()) { renderers.delete(renderer); continue }
+      try {
+        renderer.send(channel, { type: 'event', ...frame })
+      } catch (error) {
+        // A WebContents can be destroyed between the check and send while a PTY
+        // callback is still flushing output. Drop it rather than crashing main.
+        if (renderer.isDestroyed?.() || (error instanceof Error && error.message.includes('Object has been destroyed'))) {
+          renderers.delete(renderer)
+          continue
+        }
+        throw error
+      }
+    }
   })
   ipc.handle(channel, async (event, request) => {
     renderers.add(event.sender)
@@ -86,10 +100,12 @@ function createWindow(browser: BrowserSessionHost, onClosed: () => void, freezeP
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
       sandbox: true
     }
   })
   const unmountShellView = mountBrowserShellView(window as any, shellView as any)
+  installTaskNotifications(window, shellView.webContents)
   if (freezeProbeFile) {
     shellView.webContents.on('console-message', (...args: unknown[]) => {
       const details = args[1]
@@ -129,6 +145,12 @@ function createWindow(browser: BrowserSessionHost, onClosed: () => void, freezeP
   } else {
     void shellView.webContents.loadFile(join(__dirname, '../renderer/index.html'))
   }
+  // BaseWindow may stay hidden on Windows unless it is explicitly presented.
+  // Always expose the primary product window after its shell view is mounted;
+  // otherwise the app appears to start successfully but only background
+  // renderer/helper processes remain visible in Task Manager.
+  window.show()
+  window.focus()
 }
 
 // Electron's package exports no runtime app object under Vitest; keep IPC registration importable.
@@ -138,6 +160,7 @@ if (app) {
   // show PipiUI. setName also changes the default userData folder, so pin it
   // back to the historical Electron profile immediately.
   app.setName('PipiUI')
+  if (process.platform === 'win32') app.setAppUserModelId('com.leehow.pipiui-electron')
   app.setPath('userData', resolveStableElectronUserDataPath(app.getPath('appData')))
   app.whenReady().then(async () => {
     const browserDebugPath = process.env.PIPIUI_BROWSER_NATIVE_DEBUG

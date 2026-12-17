@@ -1,0 +1,15 @@
+.task-notifications { position:relative; display:flex; flex:none; justify-content:flex-end; gap:8px; font-size:12px; -webkit-app-region:no-drag; }
+.task-notifications button { cursor:pointer; color:inherit; background:transparent; border:1px solid #8885; border-radius:5px; padding:6px 10px; }
+.task-notice-list { position:fixed; right:16px; top:100px; width:min(440px,90vw); max-height:65vh; overflow:auto; z-index:90; background:var(--bg,#202126); color:var(--text,#ddd); border:1px solid #8886; border-radius:8px; padding:14px; box-shadow:0 8px 30px #0005; }
+.task-notifications>[role=alert] { position:fixed; top:105px; left:20%; max-width:60vw; z-index:120; background:var(--bg,#202126); padding:12px; border:1px solid #8886; }
+.task-notice-list header,.task-notice-overlay>header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.task-notice-list label { display:flex; align-items:center; gap:6px; margin-top:12px; }
+.task-notice-list article { display:grid; gap:6px; padding:12px 0; border-top:1px solid #8883; }
+.task-notice-list article button { text-align:left; overflow-wrap:anywhere; }
+.task-notice-list .unread button { font-weight:700; border-left:3px solid #5d91ef; }
+.task-notice-list .read { opacity:.7; }
+.task-notice-overlay { position:fixed; inset:5vh 5vw; z-index:110; overflow:auto; background:var(--bg,#202126); color:var(--text,#ddd); border:1px solid #8886; border-radius:10px; box-shadow:0 0 0 10vw #0008; }
+.task-notice-overlay>header { position:sticky; top:0; padding:12px 20px; background:var(--bg,#202126); z-index:1; }
+.task-notice-overlay .collaboration-panel { height:auto; padding:20px; }
+.task-notice-overlay { margin:0; width:auto; height:auto; max-width:none; max-height:none; padding:0; }
+.task-notice-overlay::backdrop { background:#0008; }

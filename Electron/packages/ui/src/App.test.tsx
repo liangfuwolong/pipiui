@@ -87,6 +87,15 @@ vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit = vi.fn(); dispose = 
 import { App, createMockHost, mergeAgentSnapshot, mergeAgentSummary, mergeSessionSnapshot, sidebarPreferencesKey, sidebarModelForSession, sidebarStatusForSession, normalizeArchiveTimestamps, expiredArchivedSessionIds, ARCHIVE_RETENTION_MS, DEMO_MODEL_STORAGE_KEY, DEMO_SESSION_MODELS_STORAGE_KEY } from './App'
 
 describe('PipiUI Electron main layout', () => {
+  it('keeps task reminders in the header without adding a chat grid row', async () => {
+    const host = { ...createMockHost(), listLocalTasks: async () => [], listManagedAgents: async () => [] }
+    const { container } = render(<App host={host} />)
+    const entry = await screen.findByRole('button', { name: '任务提醒' })
+    expect(entry.closest('.chat-header')).not.toBeNull()
+    expect(container.querySelector('.chat-column > .task-notifications')).toBeNull()
+    fireEvent.click(entry)
+    expect(screen.getByRole('region', { name: '任务提醒列表' })).toBeTruthy()
+  })
   it('keeps archive timestamps stable, grants legacy archives a fresh window, and expires at 24 hours', () => {
     const now = 2_000_000_000_000
     const existing = now - 10_000

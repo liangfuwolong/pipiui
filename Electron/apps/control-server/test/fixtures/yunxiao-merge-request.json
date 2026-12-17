@@ -1,0 +1,13 @@
+{
+  "object_kind": "merge_request",
+  "project": {
+    "path_with_namespace": "pipiui/smoke"
+  },
+  "object_attributes": {
+    "iid": 1,
+    "action": "update",
+    "source": { "sha": "abc" },
+    "target": { "sha": "def" },
+    "last_commit": { "id": "head123" }
+  }
+}

@@ -62,7 +62,7 @@ export function materializeDetachedDarwinHost(source: string, destDir: string | 
 
 export const EMBEDDED_NODE_VERSION = '22.19.0'
 export const MANAGED_RUNTIME_PACKAGE_VERSIONS = {
-  '@earendil-works/pi-coding-agent': '0.84.2',
+  '@earendil-works/pi-coding-agent': '1.6.0',
   'pi-web-access': '0.23.0',
   'pi-mcp-extension': '1.5.0',
   'pi-hermes-memory': '0.9.6',
@@ -147,7 +147,7 @@ function resolveEmbeddedPi(
   const bundledNode = requireFile(root, manifest.nodeExecutable, 'Node executable')
   const node = platform === 'darwin'
     ? materializeDetachedDarwinHost(bundledNode, userData ? join(userData, 'detached-hosts') : undefined, 'node')
-    : bundledNode
+    : platform === 'win32' ? electronNodeHost(platform) : bundledNode
   const piCli = requireFile(root, manifest.piCli, 'CLI')
   const piLauncher = requireFile(root, manifest.piLauncher, 'launcher')
   const nodeModules = requireDirectory(confinedPath(root, manifest.nodeModules, 'node_modules'), 'embedded Pi node_modules')
@@ -159,6 +159,8 @@ function resolveEmbeddedPi(
     if (actual !== version) throw new Error(`Embedded Pi package mismatch for ${name}: expected ${version}, got ${actual ?? 'missing'}`)
   }
   const commandEnv = {
+    // Windows cannot spawn the bundled batch shim as an executable.
+    ...(platform === 'win32' ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
     PATH: [dirname(node), dirname(piLauncher), env.PATH].filter(Boolean).join(delimiter),
     PIPIUI_NODE_PATH: node,
     PIPIUI_PI_PATH: piLauncher,

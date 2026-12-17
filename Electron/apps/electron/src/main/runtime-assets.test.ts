@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CUA_DRIVER_HELPER_APP, MANAGED_RUNTIME_PACKAGE_VERSIONS, resolveCuaDriverLaunchPath, resolveRuntimeAssets, UPDATE_CENTER_RUNTIME_PACKAGE_VERSIONS } from './runtime-assets.js'
@@ -40,7 +40,7 @@ describe('resolveRuntimeAssets', () => {
       writeFile(node, ''),
       writeFile(piCli, '// pi cli\n'),
       writeFile(launcher, ''),
-      writeFile(join(nodeModules, '@earendil-works', 'pi-coding-agent', 'package.json'), JSON.stringify({ version: '0.84.2' })),
+      writeFile(join(nodeModules, '@earendil-works', 'pi-coding-agent', 'package.json'), JSON.stringify({ version: '1.6.0' })),
       mkdir(join(nodeModules, 'pi-hermes-memory'), { recursive: true }).then(() =>
         writeFile(join(nodeModules, 'pi-hermes-memory', 'package.json'), JSON.stringify({ version: '0.9.6' }))),
       mkdir(join(nodeModules, 'better-sqlite3'), { recursive: true }).then(() =>
@@ -63,7 +63,7 @@ describe('resolveRuntimeAssets', () => {
       piLauncher: platform === 'win32' ? 'pi/bin/pi.cmd' : 'pi/bin/pi',
       nodeModules: 'pi/lib/node_modules',
       packages: {
-        '@earendil-works/pi-coding-agent': '0.84.2',
+        '@earendil-works/pi-coding-agent': '1.6.0',
         'pi-web-access': '0.23.0',
         'pi-mcp-extension': '1.5.0',
         'pi-hermes-memory': '0.9.6',
@@ -79,6 +79,14 @@ describe('resolveRuntimeAssets', () => {
     await seedEmbeddedRuntime(embedded, platform, arch)
     return { resourcesPath: root, embedded }
   }
+
+  it('launches Windows Pi with the Electron executable in Node mode instead of the batch shim', async () => {
+    const { resourcesPath, embedded } = await seedPackagedRuntime('win32', 'x64')
+    const assets = resolveRuntimeAssets({ packaged: true, resourcesPath, dirname: builtMainDir, env: {}, platform: 'win32', arch: 'x64' })
+    expect(assets.piCommand?.executable).toBe(process.execPath)
+    expect(assets.piCommand?.prefixArgs).toEqual([join(embedded, 'pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js')])
+    expect(assets.piCommand?.env).toMatchObject({ ELECTRON_RUN_AS_NODE: '1', PIPIUI_NODE_PATH: process.execPath })
+  })
 
   it('retains external-Pi fallback when the project target runtime has not been prepared', () => {
     const assets = resolveRuntimeAssets({ packaged: false, resourcesPath: '/electron/dist/Resources', dirname: builtMainDir, env: {}, platform: 'darwin', arch: 'not-prepared' })
@@ -139,7 +147,7 @@ describe('resolveRuntimeAssets', () => {
       prefixArgs: [join(resourcesPath, 'pipiui-embedded/pi/lib/node_modules/@earendil-works/pi-coding-agent/dist/cli.js')],
       piPath: join(resourcesPath, 'pipiui-embedded/pi/bin/pi'),
       env: {
-        PATH: `${join(resourcesPath, 'pipiui-embedded/node/bin')}:${join(resourcesPath, 'pipiui-embedded/pi/bin')}:/usr/bin:/bin`,
+        PATH: [join(resourcesPath, 'pipiui-embedded/node/bin'), join(resourcesPath, 'pipiui-embedded/pi/bin'), '/usr/bin:/bin'].join(delimiter),
         PIPIUI_NODE_PATH: join(resourcesPath, 'pipiui-embedded/node/bin/node'),
         PIPIUI_PI_PATH: join(resourcesPath, 'pipiui-embedded/pi/bin/pi'),
         PIPIUI_ELECTRON_BINARY: process.execPath

@@ -70,6 +70,18 @@ function defaultProps(overrides: Partial<SidebarProps> = {}): SidebarProps {
 }
 
 describe('Sidebar', () => {
+  it('opens my tasks without a selected session', () => {
+    const onOpenMyTasks = vi.fn()
+    render(<Sidebar {...defaultProps({ projects: [], pinnedSessions: [], onOpenMyTasks })} />)
+    fireEvent.click(screen.getByRole('button', { name: '我的任务' }))
+    expect(onOpenMyTasks).toHaveBeenCalledOnce()
+  })
+  it('opens Agent management directly without selecting a session', () => {
+    const onOpenAgentManager = vi.fn()
+    render(<Sidebar {...defaultProps({ projects: [], pinnedSessions: [], onOpenAgentManager })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Agent 管理' }))
+    expect(onOpenAgentManager).toHaveBeenCalledOnce()
+  })
   it('renders its pane toggle above search, pinned section, project rows and session rows', () => {
     render(<Sidebar {...defaultProps()} />)
     expect(screen.getByRole('navigation', { name: '会话侧边栏' })).toBeTruthy()

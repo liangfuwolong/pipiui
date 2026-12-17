@@ -149,6 +149,8 @@ export interface SidebarProps {
   onUnarchiveSession?: (sessionId: string) => void
   /** Opens the app's settings surface (Swift sidebar footer gear parity). */
   onOpenSettings?: () => void
+  onOpenMyTasks?: () => void
+  onOpenAgentManager?: () => void
   onOpenComputerUse?: () => void
   onOpenRemote?: () => void
   onOpenSubagentModels?: () => void
@@ -654,6 +656,8 @@ export function Sidebar(props: SidebarProps) {
           <button type="button" className="pane-toggle sb-pane-toggle" data-testid="toggle-sidebar" title="收起左栏" aria-label="收起左栏" aria-expanded="true" onClick={onToggleCollapsed}>≡</button>
         </header>
       )}
+      {props.onOpenMyTasks && <button className="sb-agent-manager" onClick={props.onOpenMyTasks} title="查看本机 Agent 承接的所有项目任务">我的任务</button>}
+      {props.onOpenAgentManager && <button className="sb-agent-manager" onClick={props.onOpenAgentManager} title="创建、配置和注册 Agent">Agent 管理</button>}
       <div className="sb-search">
         <span className="sb-search-icon" aria-hidden="true">⌕</span>
         <input

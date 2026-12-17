@@ -350,16 +350,19 @@ export function registerGoalLifecycle(
 		// boundary means cleanup no longer owns the next run, so the hard-cap guard
 		// must not abort it.
 		if (runtime.guardAbortGoalId) runtime.guardAbortGoalId = undefined;
-		const goalPrompt = runtime.consumeOwnedGoalPrompt(event.prompt);
+		// triggerTurn can start a run with a custom message. Its text is not a
+		// user/extension input boundary and must not consume owned prompt markers.
+		const isCustomMessage = (event as typeof event & { messageType?: string }).messageType === "custom";
+		const goalPrompt = isCustomMessage ? undefined : runtime.consumeOwnedGoalPrompt(event.prompt);
 		const goalPromptGoalId = goalPrompt?.goalId;
-		const continuationGoalId = goalPromptGoalId
+		const continuationGoalId = isCustomMessage || goalPromptGoalId
 			? undefined
 			: runtime.markContinuationStarted(event.prompt);
 		const ownedPromptGoalId = goalPromptGoalId ?? continuationGoalId;
-		const ownedPromptBoundary = runtime.hasOwnedPromptBoundary(event.prompt);
+		const ownedPromptBoundary = !isCustomMessage && runtime.hasOwnedPromptBoundary(event.prompt);
 		const activeBudgetWrapUp = runtime.hasActiveBudgetWrapUp();
 		const activeGoalRecovery = runtime.hasActiveGoalRecovery();
-		const queuedNonGoalInput = activeBudgetWrapUp
+		const queuedNonGoalInput = activeBudgetWrapUp || isCustomMessage
 			? undefined
 			: runtime.consumeQueuedNonGoalInput(
 					event.prompt,
@@ -368,7 +371,7 @@ export function registerGoalLifecycle(
 		if (queuedNonGoalInput?.behavior === "followUp") {
 			beginNonGoalFollowUp(ctx, queuedNonGoalInput.resetSafetyEpoch);
 		}
-		if (!ownedPromptGoalId && !ownedPromptBoundary) {
+		if (!isCustomMessage && !ownedPromptGoalId && !ownedPromptBoundary) {
 			runtime.supersedeOwnedInputCollision(event.prompt);
 			if (runtime.activeGoal?.waiting) runtime.clearGoalWait(ctx, runtime.activeGoal.id);
 		}

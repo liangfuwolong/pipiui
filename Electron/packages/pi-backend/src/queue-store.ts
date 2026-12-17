@@ -1,3 +1,4 @@
+import { renameWithRetry } from "./rename-with-retry.js";
 import { promises as fs } from "node:fs";
 import { join } from "node:path";
 
@@ -75,7 +76,7 @@ export class FileQueueStore implements QueueStore {
     const body: StoredQueue = { version: 1, sessionId, items: copy(items) };
     const temporary = `${target}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     await fs.writeFile(temporary, JSON.stringify(body) + "\n", "utf8");
-    await fs.rename(temporary, target);
+    await renameWithRetry(temporary, target);
   }
 
   async remove(sessionId: string): Promise<void> {
