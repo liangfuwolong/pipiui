@@ -88,9 +88,10 @@ CREATE TABLE IF NOT EXISTS team_members (
  active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS team_projects (
- id text PRIMARY KEY, created_by text NOT NULL,
+ id text PRIMARY KEY, name text, created_by text NOT NULL,
  created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE team_projects ADD COLUMN IF NOT EXISTS name text;
 CREATE TABLE IF NOT EXISTS team_invites (
  token_hash text PRIMARY KEY, name text NOT NULL, role text NOT NULL, project_ids text[] NOT NULL,
  created_by text NOT NULL, expires_at timestamptz NOT NULL, used_at timestamptz

@@ -18,7 +18,7 @@ import { ControlStore } from './store.mjs'
 import { TeamStore } from './team-store.mjs'
 import { projectBoard, saveWorkPlan } from './project-board.mjs'
 import { portfolioBoard } from './portfolio-board.mjs'
-import { listProjects, createProject } from './project-directory.mjs'
+import { listProjects, listProjectDetails, createProject } from './project-directory.mjs'
 import { workbench } from './workbench.mjs'
 import { YunxiaoWebhookStore } from './yunxiao-webhook.mjs'
 import { handleProjectKnowledgeMcp } from './project-knowledge-mcp.mjs'
@@ -121,11 +121,11 @@ const server = createServer(async (request, response) => {
     if(!actor){send(401,{error:'请登录或使用有效邀请链接'});return}
     if(url.pathname==='/api/auth/me' && request.method==='GET'){send(200,actor);return}
     if(url.pathname==='/api/auth/logout' && request.method==='POST'){send(200,await team.logout(bearer));return}
-    if(url.pathname==='/api/projects' && request.method==='GET'){send(200,{projects:await listProjects(pool,actor)});return}
+    if(url.pathname==='/api/projects' && request.method==='GET'){send(200,{projects:await listProjects(pool,actor),details:await listProjectDetails(pool,actor)});return}
     const input=request.method==='POST'?await body(request):{}
     // Identity is assigned by the server, never trusted from the request body.
     input.actor=actor.id
-    if(url.pathname==='/api/projects' && request.method==='POST'){send(200,await createProject(pool,actor,input.id));return}
+    if(url.pathname==='/api/projects' && request.method==='POST'){send(200,await createProject(pool,actor,input.id,input.name));return}
     if(request.method==='POST')input.creator=actor.id
     if(url.pathname==='/api/team/invites' && request.method==='POST'){send(200,await team.invite(input,actor));return}
     let projectId=url.searchParams.get('projectId') || input.projectId

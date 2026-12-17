@@ -60,6 +60,7 @@ function Approvals({ projectId }: { projectId: string }) {
 }
 function ControlApp() {
   const [projectId, setProjectId] = useState(new URLSearchParams(location.search).get('project') || localStorage.getItem('pipiui-control-project') || 'default')
+  const [projectNames,setProjectNames]=useState<Record<string,string>>({})
   const [member,setMember]=useState<any>(null)
   const [identityError,setIdentityError]=useState('')
   const refreshIdentity=()=>request('auth/me').then(value=>{setMember(value);setIdentityError('')}).catch(cause=>{
@@ -67,6 +68,7 @@ function ControlApp() {
     else setIdentityError(cause instanceof Error?cause.message:String(cause))
   })
   useEffect(()=>{if(sessionStorage.getItem('pipiui-control-token'))void refreshIdentity()},[])
+  useEffect(()=>{if(!member)return;let active=true;void request('projects').then(value=>{if(active)setProjectNames(Object.fromEntries((value.details||[]).map((item:{id:string;name:string})=>[item.id,item.name])))}).catch(()=>{});return()=>{active=false}},[member?.id,projectId])
   const [page, setCurrentPage] = useState(()=>readWorkspacePage(location.search))
   const [projectEditor,setProjectEditor]=useState(false)
   const [teamMenuOpen,setTeamMenuOpen]=useState(false)
@@ -97,7 +99,7 @@ function ControlApp() {
     saveManagedAgent: (_id: string, agent: any) => request('agents', { ...agent, teamWide:true }),
     subscribeTaskEvents: (_id: string, listener: () => void) => { const timer = setInterval(listener, 3000); return () => clearInterval(timer) },
   }) as unknown as PipiHostAPI, [])
-  const project = { id: projectId, name: projectId, path: '' }
+  const project = { id: projectId, name: projectNames[projectId]||projectId, path: '' }
   if (fragment.get('invite') || !sessionStorage.getItem('pipiui-control-token')) return <TeamLogin invite={fragment.get('invite') || ''} />
   return <main className="control-shell">
     <aside className="control-sidebar">
@@ -108,7 +110,7 @@ function ControlApp() {
     </aside>
     <div className="control-content">
       {identityError && <p role="alert">{identityError}<button onClick={()=>void refreshIdentity()}>重新连接</button><button onClick={()=>setIdentityError('')}>关闭</button></p>}
-      <header className="workspace-bar"><div className="workspace-project"><span>{page==='portfolio'?'总览范围':'当前项目'}</span><strong title={page==='portfolio'?'有权访问的项目':projectId}>{page==='portfolio'?'跨项目':projectId}</strong><button aria-expanded={projectEditor} onClick={()=>setProjectEditor(v=>!v)}>切换项目</button></div><div className="workspace-header-actions"><span className="workspace-note">{member?.name || '正在确认身份'}</span><div className="workspace-team-menu"><button className="workspace-icon-button" aria-label="团队与 Agent" title="团队与 Agent" aria-expanded={teamMenuOpen} onClick={()=>setTeamMenuOpen(value=>!value)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2M17 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 5"/></svg></button>{teamMenuOpen&&<nav className="workspace-team-popover" aria-label="团队与 Agent 快捷入口"><button onClick={()=>navigate('overview')}>运行总览</button><button onClick={()=>navigate('agents')}>Agent 管理</button><button onClick={()=>navigate('members')}>团队成员</button>{member?.role==='admin'&&<button onClick={()=>{setTeamMenuOpen(false);setInviteOpen(true)}}>邀请成员注册</button>}</nav>}</div><button className="workspace-icon-button" aria-label="使用指南" title="使用指南" aria-current={page==='guide'?'page':undefined} onClick={()=>navigate('guide')}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5.5C6.5 4 9 4 12 5.5V20c-3-1.5-5.5-1.5-8 0V5.5Zm8 0c3-1.5 5.5-1.5 8 0V20c-2.5-1.5-5-1.5-8 0"/></svg></button></div></header>
+      <header className="workspace-bar"><div className="workspace-project"><span>{page==='portfolio'?'总览范围':'当前项目'}</span><strong title={page==='portfolio'?'有权访问的项目':projectId}>{page==='portfolio'?'跨项目':project.name}</strong><button aria-expanded={projectEditor} onClick={()=>setProjectEditor(v=>!v)}>切换项目</button></div><div className="workspace-header-actions"><span className="workspace-note">{member?.name || '正在确认身份'}</span><div className="workspace-team-menu"><button className="workspace-icon-button" aria-label="团队与 Agent" title="团队与 Agent" aria-expanded={teamMenuOpen} onClick={()=>setTeamMenuOpen(value=>!value)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3"/><path d="M3 19v-2a6 6 0 0 1 12 0v2M17 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 5"/></svg></button>{teamMenuOpen&&<nav className="workspace-team-popover" aria-label="团队与 Agent 快捷入口"><button onClick={()=>navigate('overview')}>运行总览</button><button onClick={()=>navigate('agents')}>Agent 管理</button><button onClick={()=>navigate('members')}>团队成员</button>{member?.role==='admin'&&<button onClick={()=>{setTeamMenuOpen(false);setInviteOpen(true)}}>邀请成员注册</button>}</nav>}</div><button className="workspace-icon-button" aria-label="使用指南" title="使用指南" aria-current={page==='guide'?'page':undefined} onClick={()=>navigate('guide')}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none"><path d="M4 5.5C6.5 4 9 4 12 5.5V20c-3-1.5-5.5-1.5-8 0V5.5Zm8 0c3-1.5 5.5-1.5 8 0V20c-2.5-1.5-5-1.5-8 0"/></svg></button></div></header>
       {inviteOpen&&member?.role==='admin'&&<TeamInviteDialog projectId={projectId} request={request} onClose={()=>setInviteOpen(false)} />}
       {projectEditor&&<ProjectPicker current={projectId} request={request} onSelect={switchProject} onSelectAll={()=>{setProjectEditor(false);navigate('portfolio')}} onClose={()=>setProjectEditor(false)}/>}
 
