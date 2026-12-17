@@ -12,7 +12,7 @@ test('human subtasks preserve independent lifecycle, fencing, delivery gates and
   try {
     const store=new ControlStore(pool);await store.initialize()
     const a=await store.saveAgent({name:'产品',status:'active',projectScopes:['p'],tools:['read','bash','write']})
-    const b=await store.saveAgent({name:'协作',status:'active',projectScopes:['p'],tools:['read','bash','write']})
+    const b=await store.saveAgent({name:'协作',status:'active',projectScopes:['p'],executionNodeId:'node',tools:['read','bash','write']})
     const outsider=await store.saveAgent({name:'其他项目',status:'active',projectScopes:['other']})
     await pool.query("INSERT INTO team_members(id,username,name,password_hash,role,project_ids) VALUES('owner','owner','负责人','test','member',$1)",[['p']])
     const binding=await store.workflows.saveBinding({projectId:'p',name:'采购',agents:{product:a.id,development:a.id,cr:a.id,test:a.id}})

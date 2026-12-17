@@ -66,7 +66,7 @@ it('never restores another server connection unread records', async () => {
  await screen.findByText('暂无提醒。首次启用会提示当前待处理任务，已结束的历史任务不会重放。')
  expect(screen.queryByText('旧服务器任务')).toBeNull()
 })
-it('notifies mapped server tasks even when local Agent registration metadata is temporarily unavailable',async()=>{
+it('does not notify tasks without local Agent registration or a local execution record',async()=>{
  let refresh=()=>{},tasks:Task[]=[]
  const show=vi.fn()
  ;(window as any).pipiTaskNotifications={show,subscribe:()=>()=>{}}
@@ -76,6 +76,6 @@ it('notifies mapped server tasks even when local Agent registration metadata is 
  await waitFor(()=>expect(Object.keys(localStorage).some(key=>key.startsWith('pipiui.task-notices.'))).toBe(true))
  tasks=[{id:'task-1',projectId:'purchase',assigneeAgentId:'server-agent',title:'慢 SQL 优化',status:'queued'}] as Task[]
  refresh()
- await waitFor(()=>expect(show).toHaveBeenCalledOnce())
- expect(screen.getByRole('button',{name:'任务提醒 · 1 条未读'})).toBeTruthy()
+ await waitFor(()=>expect(host.listManagedAgents).toHaveBeenCalled())
+ expect(show).not.toHaveBeenCalled()
 })

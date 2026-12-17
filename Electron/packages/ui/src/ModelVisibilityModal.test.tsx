@@ -119,6 +119,21 @@ const updates = {
   refresh: async () => undefined,
 }
 
+it('edits and deletes a custom model from model management',async()=>{
+  const model={provider:'team-proxy',id:'old',name:'old',reasoning:true} as Model
+  const updateCustomModel=vi.fn(async()=>({model,thinkingLevel:'off',availableThinkingLevels:[]} as never))
+  const deleteCustomModel=vi.fn(async()=>({model:{provider:'unknown',id:'unknown',name:'无可用模型'},thinkingLevel:'off',availableThinkingLevels:[]} as never))
+  render(<ModelVisibilityModal host={hostStub({listCustomModels:async()=>[{providerId:'team-proxy',modelId:'old',baseUrl:'https://proxy.example/v1',contextWindow:8192}],updateCustomModel,deleteCustomModel})} visibility={{...visibility,models:[model]} as never} vision={vision as never} scan={scan as never} updates={updates as never} current={model} onRequestUpdate={()=>{}} onClose={()=>{}}/>)
+  fireEvent.click(screen.getByRole('button',{name:'展开 team-proxy'}))
+  fireEvent.click(await screen.findByRole('button',{name:'编辑'}))
+  fireEvent.change(screen.getByLabelText('模型 ID'),{target:{value:'new'}})
+  fireEvent.click(screen.getByRole('button',{name:'保存修改'}))
+  await waitFor(()=>expect(updateCustomModel).toHaveBeenCalledWith(expect.objectContaining({providerId:'team-proxy',originalModelId:'old',modelId:'new',apiKey:'',contextWindow:8192})))
+  fireEvent.click(screen.getByRole('button',{name:'删除'}))
+  fireEvent.click(screen.getByRole('button',{name:'确认删除'}))
+  await waitFor(()=>expect(deleteCustomModel).toHaveBeenCalledWith('team-proxy','old'))
+})
+
 describe('general settings no longer host Firecrawl OCR', () => {
   it('does not render Firecrawl key controls on the general tab', async () => {
     render(

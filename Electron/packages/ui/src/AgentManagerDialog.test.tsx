@@ -12,11 +12,16 @@ it('protects an unsaved Agent from Escape and permits closing after cancellation
   const host = { listManagedAgents: vi.fn().mockResolvedValue([]), saveManagedAgent: vi.fn() } as unknown as PipiHostAPI
   render(<AgentManagerDialog host={host} project={{ id: 'p', name: '示例项目', path: 'D:/example' }} onClose={onClose} />)
   await screen.findByText(/此目录还没有/)
-  fireEvent.click(screen.getByText('创建 Agent'))
+  fireEvent.click(screen.getByText('+ 创建本地 Agent'))
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
   expect(onClose).not.toHaveBeenCalled()
   expect(screen.getByText('关闭管理')).toHaveProperty('disabled', true)
   fireEvent.click(screen.getByText('取消编辑'))
   fireEvent.click(screen.getByText('关闭管理'))
   expect(onClose).toHaveBeenCalledOnce()
+})
+it('opens the Agent manager when modal dialog APIs are unavailable', async () => {
+  const host = { listManagedAgents: vi.fn().mockResolvedValue([]), saveManagedAgent: vi.fn() } as unknown as PipiHostAPI
+  render(<AgentManagerDialog host={host} project={{ id: 'p', name: '示例项目', path: '/example' }} onClose={()=>{}} />)
+  expect(screen.getByRole('dialog').hasAttribute('open')).toBe(true)
 })

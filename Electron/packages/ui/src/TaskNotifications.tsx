@@ -55,9 +55,7 @@ export function TaskNotifications({ host, projects }: { host: PipiHostAPI; proje
         const tasksFromNode = await host.listLocalTasks!(projectId)
         const agents = host.listManagedAgents ? await host.listManagedAgents(projectId, 'local').catch(() => []) : []
         const ids = new Set(agents.flatMap(a => [a.id, ...(a.registration && a.registration.endpoint === connection?.endpoint && a.registration.projectId === connection?.remoteProjectId ? [a.registration.agentId] : [])]))
-        // A connected server already scopes its list to this client node. Keep
-        // mapped-project tasks even if local Agent metadata has not synced yet.
-        const tasks = tasksFromNode.filter(t => !!t.assigneeAgentId && (ids.has(t.assigneeAgentId) || (!!connection?.endpoint && t.projectId === connection.remoteProjectId)))
+        const tasks = tasksFromNode.filter(t => !!t.assigneeAgentId && (ids.has(t.assigneeAgentId) || !!(t as any).localSessionId))
         const baseline = records.current[projectId]?.key === key ? records.current[projectId].state : loadNotices(localStorage, key)
         const waiting = new Set<string>()
         for (const task of tasks) {

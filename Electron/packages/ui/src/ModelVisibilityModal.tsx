@@ -231,7 +231,26 @@ function ModelsSettingsBody({ ctx }: { ctx: SettingsSectionContext }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [customModels,setCustomModels]=useState<Array<{providerId:string;modelId:string;baseUrl:string;contextWindow?:number}>>([])
+  const [editing,setEditing]=useState<{providerId:string;originalModelId:string;modelId:string;baseUrl:string;apiKey:string;contextWindow:string}|null>(null)
+  const [deleteModel,setDeleteModel]=useState<{providerId:string;modelId:string}|null>(null)
+  const [modelError,setModelError]=useState('')
+  const [savingModel,setSavingModel]=useState(false)
   const groups = useMemo(() => groupByProvider(visibility.models), [visibility.models])
+  useEffect(()=>{let alive=true;void host.listCustomModels?.().then(items=>{if(alive)setCustomModels(items)}).catch(error=>{if(alive)setModelError(String(error))});return()=>{alive=false}},[host,visibility.models])
+  const custom=(providerId:string,modelId:string)=>customModels.find(item=>item.providerId===providerId&&item.modelId===modelId)
+  const saveCustom=async()=>{
+    if(!editing||!host.updateCustomModel)return
+    setSavingModel(true);setModelError('')
+    try{const state=await host.updateCustomModel({...editing,contextWindow:editing.contextWindow.trim()?Number(editing.contextWindow):undefined});onModelState?.(state);setEditing(null);await visibility.refresh()}
+    catch(error){setModelError(`保存失败：${String(error)}`)}finally{setSavingModel(false)}
+  }
+  const removeCustom=async()=>{
+    if(!deleteModel||!host.deleteCustomModel)return
+    setSavingModel(true);setModelError('')
+    try{const state=await host.deleteCustomModel(deleteModel.providerId,deleteModel.modelId);onModelState?.(state);setDeleteModel(null);await visibility.refresh()}
+    catch(error){setModelError(`删除失败：${String(error)}`)}finally{setSavingModel(false)}
+  }
   const toggleExpanded = (provider: string) => {
     setExpanded(currentExpanded => {
       const next = new Set(currentExpanded)
@@ -259,6 +278,9 @@ function ModelsSettingsBody({ ctx }: { ctx: SettingsSectionContext }) {
     return <ProviderLoginPanel host={host} onAdded={() => { setView('manage'); void visibility.refresh() }} />
   }
   return <>
+    {modelError&&<div className="model-modal-error" role="alert">{modelError}<button aria-label="关闭模型错误" onClick={()=>setModelError('')}>关闭</button></div>}
+    {editing&&<form className="custom-model-edit" onSubmit={event=>{event.preventDefault();void saveCustom()}}><h3>编辑 {editing.providerId} 模型</h3><label>模型 ID<input required value={editing.modelId} onChange={event=>setEditing({...editing,modelId:event.target.value})}/></label><label>接口 URL<input required type="url" value={editing.baseUrl} onChange={event=>setEditing({...editing,baseUrl:event.target.value})}/></label><label>新 API Key（留空则保持原值）<input type="password" autoComplete="new-password" value={editing.apiKey} onChange={event=>setEditing({...editing,apiKey:event.target.value})}/></label><label>上下文长度<input type="number" min="1" value={editing.contextWindow} onChange={event=>setEditing({...editing,contextWindow:event.target.value})}/></label><div><button disabled={savingModel}>保存修改</button><button type="button" onClick={()=>setEditing(null)}>取消</button></div></form>}
+    {deleteModel&&<div className="model-provider-confirm" role="alertdialog" aria-label="删除自定义模型"><p>删除 {deleteModel.providerId}/{deleteModel.modelId}？最后一个模型删除后，该自定义供应商也会移除。</p><button disabled={savingModel} onClick={()=>void removeCustom()}>确认删除</button><button disabled={savingModel} onClick={()=>setDeleteModel(null)}>取消</button></div>}
     {visibility.error && (
       <div className="model-modal-error visibility-error" data-testid="visibility-error">
         <span>{visibility.error}</span>
@@ -293,7 +315,7 @@ function ModelsSettingsBody({ ctx }: { ctx: SettingsSectionContext }) {
                   <span className="model-provider-name">{group.provider}</span>
                   <span className="model-provider-count" data-testid={`provider-count-${group.provider}`}>{visibleCount}/{total}</span>
                 </button>
-                <button
+                {!customModels.some(item=>item.providerId===group.provider)&&<button
                   className="model-provider-delete"
                   title="删除该 provider 的 Pi 凭据（pi logout）"
                   aria-label={`删除 ${group.provider} 凭据`}
@@ -301,7 +323,7 @@ function ModelsSettingsBody({ ctx }: { ctx: SettingsSectionContext }) {
                   onClick={() => setConfirmDelete(group.provider)}
                 >
                   <TrashIcon />
-                </button>
+                </button>}
               </div>
               {confirmDelete === group.provider && (
                 <div className="model-provider-confirm" data-testid={`delete-confirm-${group.provider}`}>
@@ -317,7 +339,7 @@ function ModelsSettingsBody({ ctx }: { ctx: SettingsSectionContext }) {
                 const visible = !visibility.hiddenIds.has(modelRef(model))
                 const currentModel = isCurrent(model)
                 return (
-                  <label key={modelRef(model)} className="model-row" data-testid={`model-row-${model.provider}-${model.id}`}>
+                  <div key={modelRef(model)} className="model-row" data-testid={`model-row-${model.provider}-${model.id}`}>
                     <input
                       type="checkbox"
                       checked={visible}
@@ -328,7 +350,8 @@ function ModelsSettingsBody({ ctx }: { ctx: SettingsSectionContext }) {
                     <span className="model-row-name">{model.name}</span>
                     <span className="model-row-id">{model.provider}/{model.id}</span>
                     {currentModel && <span className="model-row-current">当前模型</span>}
-                  </label>
+                    {custom(model.provider,model.id)&&<><button type="button" onClick={()=>{const item=custom(model.provider,model.id)!;setEditing({providerId:item.providerId,originalModelId:item.modelId,modelId:item.modelId,baseUrl:item.baseUrl,apiKey:'',contextWindow:item.contextWindow?String(item.contextWindow):''});setModelError('')}}>编辑</button><button type="button" onClick={()=>setDeleteModel({providerId:model.provider,modelId:model.id})}>删除</button></>}
+                  </div>
                 )
               })}
             </section>

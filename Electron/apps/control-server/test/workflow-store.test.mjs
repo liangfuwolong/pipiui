@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { Pool } from 'pg'
 import { ControlStore } from '../src/store.mjs'
+import { SharedContextStore } from '../src/shared-context.mjs'
 
 test('business workflow persists gates and dispatches through release confirmation', { skip: !process.env.DATABASE_URL }, async () => {
   const schema = `workflow_test_${randomUUID().replaceAll('-', '')}`
@@ -13,12 +14,13 @@ test('business workflow persists gates and dispatches through release confirmati
   try {
     const store = new ControlStore(pool)
     await store.initialize()
+    await new SharedContextStore(store).initialize()
     const rawReview=store.workflows.review.bind(store.workflows)
     const evidence={acceptanceCriteria:'审批边界符合需求',repository:'repo',branch:'main',commit:'abc123',changeSummary:'增加审批',verification:'单元测试通过，见 test.log',issues:'问题均已处理',testEvidence:'执行验收用例通过，见 report.md',releaseEnvironment:'测试环境',artifact:'app.jar sha256:x',deploymentEvidence:'两批健康检查通过',rollbackPoint:'v1',unverified:'无',overrideReason:'人工已核对代码与资料'}
     store.workflows.review=(id,input)=>rawReview(id,{delivery:evidence,...input})
     const agents = {}
     for (const role of ['product', 'development', 'cr', 'test', 'release']) {
-      agents[role] = (await store.saveAgent({ name: role, role:role==='cr'?'review':role, status: 'active', projectScopes: ['procurement'], tools: ['read', 'write', 'bash'], permissions: ['project.read', 'project.write', 'command.execute'] })).id
+      agents[role] = (await store.saveAgent({ name: role, role:role==='cr'?'review':role, ownerId:role==='development'?'reviewer':'owner', status: 'active', projectScopes: ['procurement'], executionNodeId:'node', tools: ['read', 'write', 'bash'], permissions: ['project.read', 'project.write', 'command.execute'] })).id
     }
     const binding = await store.workflows.saveBinding({ projectId: 'procurement', name: '采购', agents })
     await store.registerNode({ id: 'node', projectIds: ['procurement'], agentIds: Object.values(agents) })
@@ -46,7 +48,7 @@ test('business workflow persists gates and dispatches through release confirmati
     assert.equal((await store.getTask(flow.activeTaskId)).ownerId,'reviewer')
     assert.equal(flow.history.at(-1).kind,'assignment')
     await assert.rejects(store.workflows.assign(flow.id,{version:originalVersion,ownerId:'owner'}),/已变化/)
-    await assert.rejects(store.workflows.assign(flow.id,{version:flow.version,ownerId:'owner',stageOwners:{cr:'outsider'}}),/有效成员/)
+    await assert.rejects(store.workflows.assign(flow.id,{version:flow.version,ownerId:'owner',stageOwners:{cr:'outsider'}}),/有效.*成员/)
     const notification=(await pool.query('SELECT member_id,document FROM team_notifications WHERE event_key=$1',[`${flow.id}:${flow.version}`])).rows
     assert.equal(notification.length,1)
     assert.equal(notification[0].member_id,'reviewer')
@@ -57,6 +59,8 @@ test('business workflow persists gates and dispatches through release confirmati
     await complete('product', { summary: '需求评估、可行性、投入、影响面' })
     assert.equal(flow.stage, 'product_review')
     assert.equal(await store.claim('node'), null)
+    flow=await store.workflows.assign(flow.id,{version:flow.version,ownerId:'owner',stageOwners:{product:'reviewer',development:'reviewer'},stageAgents:{development:''},actor:'owner'})
+    assert.equal(flow.stageAgents.development,agents.development)
     const version = flow.version
     flow = await store.workflows.review(flow.id, { version, decision: 'approve', editedText: '修改为金额大于十万时复核' })
     await assert.rejects(store.workflows.review(flow.id, { version, decision: 'approve', editedText: '重复' }), /已变化/)

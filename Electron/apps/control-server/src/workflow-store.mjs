@@ -14,6 +14,10 @@ export const compactHistoryForPrompt = history => (history || []).slice(-50).map
   return {...base,reason:String(entry.reason||'').slice(0,2000),fromAgentId:entry.fromAgentId,toAgentId:entry.toAgentId,taskIds:entry.taskIds}
 })
 
+const agentRole = {product:'product',development:'development',cr:'review',test:'test',release:'release'}
+const eligibleWorkflowAgent = (agent, role, projectId) => agent?.status === 'active' && !!agent.executionNodeId && (agent.teamWide || agent.projectScopes?.includes(projectId)) && (agent.role === agentRole[role] || (role === 'product' && agent.slug === 'team-project-knowledge-indexer'))
+export const defaultWorkflowAgent = (agents, role, projectId, ownerId) => agents.filter(agent => eligibleWorkflowAgent(agent, role, projectId)).sort((a,b) => Number(b.ownerId === ownerId) - Number(a.ownerId === ownerId) || String(a.name || a.id).localeCompare(String(b.name || b.id)))[0] || null
+
 export class WorkflowStore {
   constructor(control) { this.control = control }
 
@@ -117,7 +121,7 @@ export class WorkflowStore {
     return workflow
   }
 
-  async dispatch(connection, workflow, preferredAgentId = '') {
+  async dispatch(connection, workflow, preferredAgentId = '', allowCrossRole = false) {
     const role=workflow.stage
     const latestBinding=(await connection.query('SELECT document FROM workflow_bindings WHERE id = $1',[workflow.bindingId])).rows[0]?.document
     if(latestBinding && latestBinding.projectId===workflow.projectId && latestBinding.version!==workflow.bindingVersion){
@@ -127,21 +131,26 @@ export class WorkflowStore {
       workflow.bindingVersion=latestBinding.version
       workflow.history.push({kind:'binding_sync',stage:role,bindingId:latestBinding.id,bindingVersion:latestBinding.version,at:Date.now()})
     }
-    const expected={product:'product',development:'development',cr:'review',test:'test',release:'release'}[role]
+    const expected=agentRole[role]
     const rows=(await connection.query('SELECT document FROM agents')).rows.map(row=>row.document)
     const configured=workflow.agentPools?.[role] || []
     // 用户把 Agent 加入阶段池即视为明确的派发意图：池成员缺省 role 时豁免严格角色校验；显式 role 不匹配仍按原逻辑过滤。
-    const inProject=agent=>agent?.status==='active' && (agent.teamWide || agent.projectScopes?.includes(workflow.projectId)) && (agent.role===expected || (role==='product' && agent.slug==='team-project-knowledge-indexer') || (!agent.role && configured.includes(agent?.id)))
+    const inProject=agent=>agent?.status==='active' && !!agent.executionNodeId && (agent.teamWide || agent.projectScopes?.includes(workflow.projectId)) && (allowCrossRole&&preferredAgentId===agent.id || agent.role===expected || (role==='product' && agent.slug==='team-project-knowledge-indexer') || (!agent.role && configured.includes(agent?.id)))
     let candidates=rows.filter(inProject)
     if(role==='product') candidates.sort((a,b)=>Number(b.slug==='team-project-knowledge-indexer')-Number(a.slug==='team-project-knowledge-indexer'))
-    if (preferredAgentId) {
-      const preferred=candidates.find(agent=>agent.id===preferredAgentId)
+    const assignedAgentId=preferredAgentId || workflow.stageAgents?.[role] || ''
+    if (assignedAgentId) {
+      const preferred=candidates.find(agent=>agent.id===assignedAgentId)
       if (!preferred) throw new Error(`指定的${ROLE_LABELS[role] || '执行'} Agent 未启用、不属于当前项目或角色不匹配`)
       // 用户明确指定时允许从当前项目/团队的有效 Agent 中选择，不被业务系统默认池限制。
       candidates=[preferred]
     } else if(configured.length)candidates=candidates.filter(agent=>configured.includes(agent.id))
+    if (!assignedAgentId) {
+      const ownerId=workflow.stageOwners?.[role] || workflow.ownerId
+      candidates.sort((a,b)=>Number(b.ownerId===ownerId)-Number(a.ownerId===ownerId))
+    }
     const words=`${workflow.systemName} ${workflow.title} ${workflow.description}`.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter(word=>word.length>1)
-    candidates.sort((a,b)=>role==='product' && a.slug!==b.slug && (a.slug==='team-project-knowledge-indexer'||b.slug==='team-project-knowledge-indexer') ? Number(b.slug==='team-project-knowledge-indexer')-Number(a.slug==='team-project-knowledge-indexer') : words.filter(word=>`${b.name} ${b.description||''} ${b.systemPrompt||''}`.toLowerCase().includes(word)).length-words.filter(word=>`${a.name} ${a.description||''} ${a.systemPrompt||''}`.toLowerCase().includes(word)).length || String(a.id).localeCompare(String(b.id)))
+    candidates.sort((a,b)=>!assignedAgentId && a.ownerId!==b.ownerId && (a.ownerId=== (workflow.stageOwners?.[role] || workflow.ownerId) || b.ownerId=== (workflow.stageOwners?.[role] || workflow.ownerId)) ? Number(b.ownerId=== (workflow.stageOwners?.[role] || workflow.ownerId))-Number(a.ownerId=== (workflow.stageOwners?.[role] || workflow.ownerId)) : role==='product' && a.slug!==b.slug && (a.slug==='team-project-knowledge-indexer'||b.slug==='team-project-knowledge-indexer') ? Number(b.slug==='team-project-knowledge-indexer')-Number(a.slug==='team-project-knowledge-indexer') : words.filter(word=>`${b.name} ${b.description||''} ${b.systemPrompt||''}`.toLowerCase().includes(word)).length-words.filter(word=>`${a.name} ${a.description||''} ${a.systemPrompt||''}`.toLowerCase().includes(word)).length || String(a.id).localeCompare(String(b.id)))
     const selected=candidates[0]
     if(!selected){
       workflow.activeTaskId=null
@@ -385,8 +394,20 @@ export class WorkflowStore {
       const ids=[...new Set([input.ownerId,...Object.values(owners)])]
       const members=(await connection.query('SELECT id FROM team_members WHERE id=ANY($1::text[]) AND active=true',[ids])).rows
       if(ids.some(id=>!members.some(m=>m.id===id)))throw Error('负责人必须是有效的团队成员')
-      flow.history.push({kind:'assignment',stage:flow.stage,fromOwnerId:flow.ownerId,ownerId:input.ownerId,stageOwners:owners,actor:input.actor,at:Date.now()})
-      flow.ownerId=input.ownerId;flow.stageOwners=owners
+      const allAgents=(await connection.query('SELECT document FROM agents')).rows.map(row=>row.document)
+      const stageAgents={...flow.stageAgents}
+      for(const role of WORKFLOW_ROLES){
+        const requested=input.stageAgents?.[role]
+        if(requested){
+          const agent=allAgents.find(item=>item.id===requested)
+          if(!eligibleWorkflowAgent(agent,role,flow.projectId))throw Error(`${ROLE_LABELS[role]} Agent 未启用、未绑定执行设备、角色不符或不属于当前项目`)
+          stageAgents[role]=requested
+        }else if(input.stageAgents && Object.hasOwn(input.stageAgents,role)){
+          stageAgents[role]=defaultWorkflowAgent(allAgents,role,flow.projectId,owners[role])?.id || ''
+        }
+      }
+      flow.history.push({kind:'assignment',stage:flow.stage,fromOwnerId:flow.ownerId,ownerId:input.ownerId,stageOwners:owners,stageAgents,actor:input.actor,at:Date.now()})
+      flow.ownerId=input.ownerId;flow.stageOwners=owners;flow.stageAgents=stageAgents
       if(flow.activeTaskId)await connection.query("UPDATE tasks SET document=jsonb_set(document,'{ownerId}',to_jsonb($2::text)), updated_at=now() WHERE id=$1",[flow.activeTaskId,owners[flow.stage] || flow.ownerId])
       return this.persist(connection,flow)
     })
@@ -408,11 +429,11 @@ export class WorkflowStore {
       if (target.id === task.agent_id) throw new Error('目标 Agent 与当前 Agent 相同；需要重新分析请使用再分析')
       const stage = task.document.workflowStage
       if (!WORKFLOW_ROLES.includes(stage)) throw new Error('任务缺少有效阶段')
-      workflow.history.push({kind:'transfer',stage,taskId:task.id,fromAgentId:task.agent_id,toAgentId:target.id,editedText:input.reason.trim(),actor:input.actor || 'human-shared-access',at:Date.now()})
+      workflow.history.push({kind:'transfer',stage,taskId:task.id,fromAgentId:task.agent_id,toAgentId:target.id,editedText:input.reason.trim(),reason:input.reason.trim(),actor:input.actor || 'human-shared-access',at:Date.now()})
       if (task.status !== 'completed') await connection.query("UPDATE tasks SET status = 'cancelled', updated_at = now() WHERE id = $1", [task.id])
       workflow.stage = stage
       workflow.agents = {...workflow.agents,[stage]:target.id}
-      await this.dispatch(connection, workflow)
+      await this.dispatch(connection, workflow, target.id, true)
       await this.control.event(connection, task.id, 'transferred', {toAgentId:target.id,nextTaskId:workflow.activeTaskId,reason:input.reason.trim()})
       await this.control.event(connection, workflow.activeTaskId, 'transfer_received', {fromAgentId:task.agent_id,sourceTaskId:task.id,reason:input.reason.trim()})
       return this.persist(connection, workflow)

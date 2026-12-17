@@ -73,7 +73,7 @@ it.skipIf(!endpoint || !token)('holds a write for human approval and creates an 
   const projectId = `verification-${randomUUID()}`;
   const nodeId = randomUUID();
   const target = await request('agents', { name: '子任务验收 Agent', status: 'active', projectScopes: [projectId] });
-  const agent = await request('agents', { name: '审批验收 Agent', slug: projectId, systemPrompt: '', modelPolicy: {}, tools: ['read', 'write'], permissions: ['project.read', 'project.write', 'task.delegate'], delegateTargets: [target.id], projectScopes: [projectId], status: 'active', executionMode: 'local' });
+  const agent = await request('agents', { name: '审批验收 Agent', slug: projectId, systemPrompt: '', modelPolicy: {}, tools: ['read', 'write'], permissions: ['project.read', 'project.write', 'task.delegate'], delegateTargets: [target.id], projectScopes: [projectId], status: 'active', executionMode: 'local', executionNodeId:nodeId });
   try {
     const task = await request('tasks', { title: '审批拦截验收', projectId, assigneeAgentId: agent.id });
     await request('clients/register', { id: nodeId, agentIds: [agent.id], projectIds: [projectId] });

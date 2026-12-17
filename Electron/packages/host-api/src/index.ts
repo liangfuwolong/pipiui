@@ -840,6 +840,10 @@ export interface PipiHostAPI {
     modelId: string;
     contextWindow?: number;
   }): Promise<{ providerId: string }>;
+  getCustomModel?(providerId: string, modelId: string): Promise<{ providerId:string; modelId:string; baseUrl:string; contextWindow?:number } | null>;
+  listCustomModels?(): Promise<Array<{providerId:string;modelId:string;baseUrl:string;contextWindow?:number}>>;
+  updateCustomModel?(input: {providerId:string; originalModelId:string; modelId:string; baseUrl:string; apiKey?:string; contextWindow?:number}): Promise<ModelState>;
+  deleteCustomModel?(providerId:string, modelId:string): Promise<ModelState>;
   /** Electron-only: open an auth URL in the user's browser (safe http/https only). */
   openExternal?(url: string): Promise<void>;
   /** Electron-only: open one validated local supported document in the OS default app. */
@@ -1022,6 +1026,10 @@ function apiFrom(
     cancelProviderLogin: loginId => invoke("cancelProviderLogin", loginId),
     removeProviderCredentials: providerId => invoke("removeProviderCredentials", providerId),
     addOpenAICompatibleProvider: input => invoke("addOpenAICompatibleProvider", input),
+    getCustomModel: (providerId, modelId) => invoke("getCustomModel", providerId, modelId),
+    listCustomModels: () => invoke("listCustomModels"),
+    updateCustomModel: input => invoke("updateCustomModel", input),
+    deleteCustomModel: (providerId, modelId) => invoke("deleteCustomModel", providerId, modelId),
     getHiddenModelIds: () => invoke("getHiddenModelIds"),
     setHiddenModelIds: ids => invoke("setHiddenModelIds", ids),
     getSidebarSessionPreferences: () => invoke("getSidebarSessionPreferences"),

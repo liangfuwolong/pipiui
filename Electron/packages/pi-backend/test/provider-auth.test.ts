@@ -159,6 +159,22 @@ describe("provider auth via pi ModelRuntime bridge", () => {
     expect(models.map(model => `${model.provider}/${model.id}`)).toContain("my-proxy/gpt-4o-mini");
   });
 
+  it("edits and deletes a custom model without exposing or clearing its API key", async()=>{
+    root=await tempAgent();
+    vi.stubGlobal("fetch",vi.fn(async()=>{throw Error("offline")}));
+    const backend=createPiHostBackend({agentDir:root,authRuntime:fakeAuthRuntime()});
+    const created=await backend.handle("addOpenAICompatibleProvider",[{name:"Team Proxy",baseUrl:"https://old.example/v1",apiKey:"secret-value",modelId:"old-model",contextWindow:8192}]) as {providerId:string};
+    const listed=await backend.handle("listCustomModels",[]) as any[];
+    expect(listed).toMatchObject([{providerId:created.providerId,modelId:"old-model",baseUrl:"https://old.example/v1",contextWindow:8192}]);
+    expect(JSON.stringify(listed)).not.toContain("secret-value");
+    await backend.handle("updateCustomModel",[{providerId:created.providerId,originalModelId:"old-model",modelId:"new-model",baseUrl:"https://new.example/v1",contextWindow:16384}]);
+    let disk=JSON.parse(await readFile(join(root,"models.json"),"utf8"));
+    expect(disk.providers[created.providerId]).toMatchObject({baseUrl:"https://new.example/v1",apiKey:"secret-value",models:[{id:"new-model",contextWindow:16384}]});
+    await backend.handle("deleteCustomModel",[created.providerId,"new-model"]);
+    disk=JSON.parse(await readFile(join(root,"models.json"),"utf8"));
+    expect(disk.providers[created.providerId]).toBeUndefined();
+  });
+
   it("reserves the official azure provider ID but not the retired provider ID", async () => {
     root = await tempAgent();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));

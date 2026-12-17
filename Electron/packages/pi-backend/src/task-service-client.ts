@@ -22,7 +22,8 @@ export class TaskServiceClient {
   constructor(private readonly config: TaskServiceConfig, directory: string,
     private readonly execute: (task: Claim['task'], signal: AbortSignal) => Promise<Task>,
     private readonly transcript?: (task: Task) => Promise<Buffer | undefined>,
-    private readonly progress?: (task: Task) => Promise<string | undefined>) {
+    private readonly progress?: (task: Task) => Promise<string | undefined>,
+    private readonly localAgents?: () => Promise<AgentConfig[]>) {
     this.pendingPath = join(directory, 'task-service-pending.json');
     this.lease = new LeaseManager({ sessionId: 'task-service', sessionPath: this.pendingPath });
     this.status = { connected: false, endpoint: config.endpoint, remoteProjectId: config.remoteProjectId };
@@ -61,6 +62,7 @@ export class TaskServiceClient {
     return central;
   }
   async taskWorkflow(taskId: string): Promise<any> {
+    if (!(await this.listTasks()).some(task => task.id === taskId)) throw new Error('此任务未分派给本机 Agent，也没有本机处理记录');
     const task = await this.request(`tasks/${encodeURIComponent(taskId)}`);
     if (task.projectId !== this.config.remoteProjectId && !(task.agentSnapshot?.teamWide && task.agentSnapshot?.executionNodeId === this.config.nodeId)) throw new Error('任务不属于当前项目或本机团队 Agent');
     if (!task.workflowId) return null;
@@ -122,6 +124,7 @@ export class TaskServiceClient {
   }
   async taskAction(id: string, action: 'retry' | 'pause' | 'cancel'): Promise<Task> {
     const path = `tasks/${encodeURIComponent(id)}`;
+    if (!(await this.listTasks()).some(task => task.id === id)) throw new Error('此任务未分派给本机 Agent，也没有本机处理记录');
     const current = await this.request(path) as Task;
     if (current.projectId !== this.config.remoteProjectId && !((current as any).agentSnapshot?.teamWide && (current as any).agentSnapshot?.executionNodeId === this.config.nodeId)) throw new Error('任务不属于当前映射项目或本机团队 Agent');
     if (action === 'retry' && ['queued', 'assigned', 'running'].includes(current.status)) return current;
@@ -158,8 +161,9 @@ export class TaskServiceClient {
     try {
       if (this.stopped) return;
       if (!(await this.lease.acquire()).writable) throw new Error('此项目的接单连接正由另一个客户端使用');
-      const agents = await this.request('agents') as AgentConfig[];
-      await this.request('clients/register', { id: this.config.nodeId, name: hostname(), projectIds: [this.config.remoteProjectId], agentIds: agents.filter(agent => agent.status === 'active' && (agent.teamWide || agent.projectScopes.includes(this.config.remoteProjectId)) && (!agent.executionNodeId || agent.executionNodeId === this.config.nodeId)).map(agent => agent.id) });
+      const local = this.localAgents ? await this.localAgents() : [];
+      const agentIds = local.filter(agent => agent.status === 'active' && agent.registration?.endpoint === this.config.endpoint && agent.registration.projectId === this.config.remoteProjectId && agent.registration.nodeId === this.config.nodeId).map(agent => agent.registration!.agentId);
+      await this.request('clients/register', { id: this.config.nodeId, name: hostname(), projectIds: [this.config.remoteProjectId], agentIds });
       this.status.connected = true;
       this.status.error = undefined;
       if (this.stopped) return;

@@ -60,7 +60,7 @@ export class ControlStore {
   async registerNode(input) {
     if (!input.id || !Array.isArray(input.projectIds) || !Array.isArray(input.agentIds)) throw new Error('节点需要 ID、项目和 Agent 列表')
     // Local filesystem paths never form part of the shared node record.
-    const allowed = (await this.listAgents()).filter(agent => agent.status === 'active' && (!agent.executionNodeId || agent.executionNodeId === input.id) && (agent.teamWide || agent.projectScopes.some(id => input.projectIds.includes(id)))).map(agent => agent.id)
+    const allowed = (await this.listAgents()).filter(agent => agent.status === 'active' && agent.executionNodeId === input.id && (agent.teamWide || agent.projectScopes.some(id => input.projectIds.includes(id)))).map(agent => agent.id)
     const document = { id: input.id, name: input.name || input.id, projectIds: input.projectIds, agentIds: input.agentIds.filter(id => allowed.includes(id)) }
     await this.pool.query('INSERT INTO nodes (id, document) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET document = $2, heartbeat_at = now()', [input.id, document])
     return document
@@ -153,7 +153,7 @@ export class ControlStore {
   async listNodeTasks(nodeId) {
     const node=(await this.pool.query('SELECT document FROM nodes WHERE id=$1',[nodeId])).rows[0]?.document
     if(!node)return []
-    const rows=(await this.pool.query("SELECT * FROM tasks WHERE agent_id=ANY($1::text[]) AND (project_id=ANY($2::text[]) OR COALESCE((document->'agentSnapshot'->>'teamWide')::boolean,false)=true) ORDER BY created_at DESC,id DESC LIMIT 500",[node.agentIds,node.projectIds])).rows
+    const rows=(await this.pool.query("SELECT * FROM tasks WHERE ((agent_id=ANY($1::text[]) AND document->'agentSnapshot'->>'executionNodeId'=$3) OR lease_owner=$3) AND (project_id=ANY($2::text[]) OR (document->'agentSnapshot'->>'teamWide'='true' AND document->'agentSnapshot'->>'executionNodeId'=$3)) ORDER BY created_at DESC,id DESC LIMIT 500",[node.agentIds,node.projectIds,nodeId])).rows
     return rows.map(row=>this.projectTask(row))
   }
 
@@ -205,7 +205,7 @@ export class ControlStore {
       const node = (await connection.query("SELECT document FROM nodes WHERE id = $1 AND heartbeat_at > now() - interval '90 seconds'", [nodeId])).rows[0]?.document
       if (!node) throw new Error('节点尚未注册或已离线')
       const definitions = (await connection.query('SELECT document FROM agents WHERE id = ANY($1::text[])', [node.agentIds])).rows.map(row => row.document)
-      node.agentIds = definitions.filter(agent => agent.status === 'active' && (!agent.executionNodeId || agent.executionNodeId === nodeId)).map(agent => agent.id)
+      node.agentIds = definitions.filter(agent => agent.status === 'active' && agent.executionNodeId === nodeId).map(agent => agent.id)
       const teamAgentIds = definitions.filter(agent => agent.teamWide && agent.executionNodeId === nodeId).map(agent => agent.id)
       const row = (await connection.query("SELECT * FROM tasks WHERE status = 'queued' AND agent_id = ANY($2::text[]) AND (project_id = ANY($1::text[]) OR agent_id = ANY($3::text[])) ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED", [node.projectIds, node.agentIds, teamAgentIds])).rows[0]
       if (!row) return null

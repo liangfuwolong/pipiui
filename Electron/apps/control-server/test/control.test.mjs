@@ -18,7 +18,7 @@ test('PostgreSQL task claims are exclusive and results and events survive reload
   let target
   try {
     target = await store.saveAgent({ name: 'Verification Target', status: 'active', projectScopes: [projectId] })
-    agent = await store.saveAgent({ name: 'Verification Agent', status: 'active', projectScopes: [projectId], tools: ['write'], permissions: ['project.write', 'task.delegate'], delegateTargets: [target.id] })
+    agent = await store.saveAgent({ name: 'Verification Agent', status: 'active', projectScopes: [projectId], executionNodeId:nodeA, tools: ['write'], permissions: ['project.write', 'task.delegate'], delegateTargets: [target.id] })
     task = await store.createTask({ title: 'Verify exclusive execution', projectId, assigneeAgentId: agent.id })
     await store.registerNode({ id: nodeA, projectIds: [projectId], agentIds: [agent.id] })
     await store.registerNode({ id: nodeB, projectIds: [projectId], agentIds: [agent.id] })

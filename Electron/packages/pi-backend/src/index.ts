@@ -3095,6 +3095,14 @@ export class PiHostBackend implements HostBackend {
         return this.removeProviderCredentials(params[0] as string);
       case "addOpenAICompatibleProvider":
         return this.addOpenAICompatibleProvider(params[0]);
+      case "getCustomModel":
+        return this.getCustomModel(params[0] as string,params[1] as string);
+      case "listCustomModels":
+        return this.listCustomModels();
+      case "updateCustomModel":
+        return this.updateCustomModel(params[0]);
+      case "deleteCustomModel":
+        return this.deleteCustomModel(params[0] as string,params[1] as string);
       case "getComputerUseState":
         return { enabled: await this.loadComputerUseEnabled() };
       case "setComputerUseEnabled":
@@ -3399,7 +3407,7 @@ export class PiHostBackend implements HostBackend {
         return [output.slice(-2800), calls.length ? `正在调用：${calls.join('、')}` : '等待分析结果归档'].filter(Boolean).join('\n');
       }
       return '模型已启动，正在等待首条分析输出';
-    });
+    }, () => new AgentRegistry(projectPath).list());
     this.taskServiceClients.set(projectId, client);
     this.taskServiceDirectories.set(key, client);
     client.start();
@@ -6212,6 +6220,72 @@ export class PiHostBackend implements HostBackend {
       await writeCanonicalModelsFile(modelsPath, `${JSON.stringify(catalog, null, 2)}\n`);
       await this.refreshModelsAfterAuthChangeUnsafe(false);
       return { providerId: uniqueId };
+    });
+  }
+
+  private async getCustomModel(providerId:string,modelId:string):Promise<{providerId:string;modelId:string;baseUrl:string;contextWindow?:number}|null>{
+    await this.awaitCanonicalModelsIdle();
+    const catalog=JSON.parse(await fs.readFile(join(this.agentDir,"models.json"),"utf8"));
+    const provider=catalog?.providers?.[providerId];
+    if(provider?.api!=="openai-completions")return null;
+    const model=provider.models?.find((item:any)=>item?.id===modelId);
+    return model?{providerId,modelId,baseUrl:String(provider.baseUrl||""),...(parsePositiveInt(model.contextWindow)?{contextWindow:parsePositiveInt(model.contextWindow)}:{})}:null;
+  }
+  private async listCustomModels():Promise<Array<{providerId:string;modelId:string;baseUrl:string;contextWindow?:number}>>{
+    await this.awaitCanonicalModelsIdle();
+    let catalog:any;
+    try{catalog=JSON.parse(await fs.readFile(join(this.agentDir,"models.json"),"utf8"))}catch(error:any){if(error?.code==="ENOENT")return [];throw error}
+    return Object.entries(catalog?.providers||{}).flatMap(([providerId,value])=>{
+      const provider=value as any;
+      return provider?.api==="openai-completions"&&Array.isArray(provider.models)?provider.models.filter((model:any)=>typeof model?.id==="string").map((model:any)=>({providerId,modelId:model.id,baseUrl:String(provider.baseUrl||""),...(parsePositiveInt(model.contextWindow)?{contextWindow:parsePositiveInt(model.contextWindow)}:{})})):[]
+    });
+  }
+
+  private async refreshAfterCustomModelChange(providerId:string,oldModelId:string,newModelId?:string):Promise<ModelState>{
+    const models=await this.refreshModelsAfterAuthChangeUnsafe(false);
+    const current=this.modelState.model;
+    const selected=models.find(model=>model.provider===providerId&&model.id===(current.provider===providerId&&current.id===oldModelId?newModelId:current.id))
+      || models.find(model=>model.provider===current.provider&&model.id===current.id)
+      || models[0] || {provider:"unknown",id:"unknown",name:"无可用模型",reasoning:false};
+    const availableThinkingLevels=thinkingLevelsForModel(selected);
+    this.modelState={...this.modelState,model:selected,thinkingLevel:resolveThinkingLevel(this.modelState.thinkingLevel,availableThinkingLevels)??"off",availableThinkingLevels};
+    return this.modelState;
+  }
+
+  private async updateCustomModel(raw:unknown):Promise<ModelState>{
+    if(!raw||typeof raw!=="object")throw Error("模型参数无效");
+    const input=raw as Record<string,unknown>;
+    const providerId=String(input.providerId||"").trim(),originalModelId=String(input.originalModelId||"").trim(),modelId=String(input.modelId||"").trim(),baseUrl=String(input.baseUrl||"").trim();
+    const apiKey=typeof input.apiKey==="string"?input.apiKey.trim():"";
+    const contextWindow=input.contextWindow===undefined?undefined:parsePositiveInt(input.contextWindow);
+    if(!providerId||!originalModelId||!modelId||!/^https?:\/\//i.test(baseUrl)||input.contextWindow!==undefined&&!contextWindow)throw Error("请填写有效的模型 ID、URL 和上下文长度");
+    return this.modelsWrite.enqueue(async()=>{
+      const path=join(this.agentDir,"models.json"),catalog=JSON.parse(await fs.readFile(path,"utf8"));
+      const provider=catalog?.providers?.[providerId];
+      if(provider?.api!=="openai-completions")throw Error("只能编辑自己添加的 OpenAI 兼容模型");
+      const models=Array.isArray(provider.models)?provider.models:[],index=models.findIndex((item:any)=>item?.id===originalModelId);
+      if(index<0)throw Error("模型已不存在，请刷新");
+      if(modelId!==originalModelId&&models.some((item:any)=>item?.id===modelId))throw Error("该 Provider 下已存在同名模型");
+      provider.baseUrl=baseUrl;
+      if(apiKey)provider.apiKey=apiKey;
+      provider.models=[...models];
+      provider.models[index]={...models[index],id:modelId,name:modelId,...(contextWindow?{contextWindow}:{})};
+      await writeCanonicalModelsFile(path,`${JSON.stringify(catalog,null,2)}\n`);
+      return this.refreshAfterCustomModelChange(providerId,originalModelId,modelId);
+    });
+  }
+
+  private async deleteCustomModel(providerId:string,modelId:string):Promise<ModelState>{
+    return this.modelsWrite.enqueue(async()=>{
+      const path=join(this.agentDir,"models.json"),catalog=JSON.parse(await fs.readFile(path,"utf8"));
+      const provider=catalog?.providers?.[providerId];
+      if(provider?.api!=="openai-completions")throw Error("只能删除自己添加的 OpenAI 兼容模型");
+      const models=Array.isArray(provider.models)?provider.models:[];
+      if(!models.some((item:any)=>item?.id===modelId))throw Error("模型已不存在，请刷新");
+      provider.models=models.filter((item:any)=>item?.id!==modelId);
+      if(!provider.models.length)delete catalog.providers[providerId];
+      await writeCanonicalModelsFile(path,`${JSON.stringify(catalog,null,2)}\n`);
+      return this.refreshAfterCustomModelChange(providerId,modelId);
     });
   }
 
